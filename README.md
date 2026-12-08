@@ -1,0 +1,80 @@
+# StayNote
+
+**StayNote** is a customizable Android notebook, calendar planner, and shared notes app with real-time cloud sync, custom themes (including the **Stray Kids** theme), interactive widgets, drawing tools, and custom stickers.
+
+---
+
+## How to Download & Install StayNote on Your Android Phone
+
+You do **not** need any coding experience to install StayNote from GitHub. Just follow these steps on your Android phone:
+
+### Option 1: Install the Ready-to-Use App (`.apk` File)
+
+1. **Open the Releases page on GitHub**
+   - On this GitHub page, tap **Releases** (on mobile, tap the **< > Code** dropdown or scroll down to **Releases**; on desktop, look on the right sidebar under **Releases**).
+2. **Download the app file**
+   - Under the newest release at the top, tap **Assets** if it is collapsed.
+   - Tap the file ending in **`.apk`** (for example, `StayNote-release.apk`) to download it to your phone.
+3. **Open the downloaded file**
+   - When the download finishes, tap **Open** from your browser notification—or open your phone's **Files** / **Downloads** app and tap the `.apk` file.
+4. **Allow installation (one-time Android setting)**
+   - If Android says *"For your security, your phone isn't allowed to install unknown apps from this source"*:
+     1. Tap **Settings** on that popup.
+     2. Turn **ON** **"Allow from this source"**.
+     3. Tap your phone's **Back** button once.
+5. **Finish installing**
+   - Tap **Install**, wait a few seconds, and then tap **Open** to launch **StayNote**!
+   - Sign in with your **Google account** so your notes, calendar reminders, themes, and stickers sync automatically across devices.
+
+### Option 2: Download the Project Files to Your Computer
+
+If you want to save a copy of the whole project (for example, to open in Android Studio or AI Studio):
+
+1. Click the green **`< > Code`** button near the top of this GitHub page.
+2. Click **Download ZIP**.
+3. Unzip the folder on your computer to view or open the project.
+
+---
+
+## Features
+
+- **Real-Time Synced Notes & Categories**: Organize notes with color-coded categories, pinned cards, grid/list views, and live multi-device sync via Cloud Firestore.
+- **Collaborative Shared Notes**: Invite friends or teammates by Google email to co-edit notes, drawings, widgets, and stickers live.
+- **Calendar & Smart Reminders**: Monthly calendar grid with date-pinned stickers, repeating reminders (`One-time`, `Daily`, `Weekly`), local notifications, and device calendar export.
+- **Stickers & Google AI Sticker Studio**: Built-in Google-style kawaii stickers, emoji packs, a **DIY Sticker Maker** with doodle pad and color wheel, and a **Google AI Sticker Maker**.
+- **Per-Note Canvas & Widgets**: Freehand drawing pad, custom paper themes (`Classic Paper`, `Lined Notebook`, `Dot Grid`, `Graph Grid`, `Pastel Glow`, `Stray Kids`), checklists, countdowns, habit trackers, focus timers, and highlight cards.
+- **Theme Customizer**: Built-in themes including the **Stray Kids** wallpaper theme, HSV color wheel picker, and 6 bundled fonts.
+
+---
+
+## For Developers
+
+### Project Structure
+
+- `app/src/main/java/com/example/model/` — Domain models (`NoteItem`, `SharedNoteItem`, `ReminderItem`, `CustomStickerItem`, `CalendarDaySticker`, `AppearanceSettings`, `DateUtils`).
+- `app/src/main/java/com/example/data/` — Firestore repository (`StarNoteRepository`) and error diagnostics.
+- `app/src/main/java/com/example/viewmodel/` — State management (`StarNoteViewModel`).
+- `app/src/main/java/com/example/ai/` — `AppCheckSetup` and `StickerAiGenerator` (Firebase AI Logic).
+- `app/src/main/java/com/example/ui/` — Jetpack Compose screens and reusable components.
+- `app/src/main/java/com/example/notifications/` — `ReminderScheduler` and `ReminderReceiver`.
+- `firestore.rules` & `firestore.test.js` — Firestore security rules and local emulator test suite.
+
+### Building & Testing
+
+1. **Requirements**: JDK 11+, Android SDK (`compileSdk 36`, `minSdk 24`).
+2. **Firebase Config**: Ensure `app/google-services.json` and `app/src/main/res/values/firebase_applet_config.xml` (`firestore_database_id`, `recaptcha_site_key`) are present. No client `GEMINI_API_KEY` is needed.
+3. **Run commands**:
+
+```bash
+# Run unit and Robolectric tests
+./gradlew :app:testDebugUnitTest
+
+# Run Android Lint
+./gradlew :app:lintDebug
+
+# Build debug APK
+./gradlew :app:assembleDebug
+
+# Run Firestore rules tests
+npx firebase emulators:exec --only firestore "node --test firestore.test.js"
+```

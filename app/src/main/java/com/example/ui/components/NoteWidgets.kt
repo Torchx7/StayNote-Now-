@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import java.util.Locale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -372,7 +373,7 @@ private fun FocusTimerWidgetContent(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text(
-            text = String.format("%02d:%02d", mins, secs),
+            text = String.format(Locale.US, "%02d:%02d", mins, secs),
             style = MaterialTheme.typography.headlineMedium,
             color = accent,
             fontWeight = FontWeight.ExtraBold
