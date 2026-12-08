@@ -8,23 +8,26 @@
 
 You do **not** need any coding experience to install StayNote from GitHub. Just follow these steps on your Android phone:
 
-### Option 1: Install the Ready-to-Use App (`.apk` File)
+### Option 1: Install the Ready-to-Use App (`StayNote.apk`)
 
-1. **Open the Releases page on GitHub**
-   - On this GitHub page, tap **Releases** (on mobile, tap the **< > Code** dropdown or scroll down to **Releases**; on desktop, look on the right sidebar under **Releases**).
-2. **Download the app file**
-   - Under the newest release at the top, tap **Assets** if it is collapsed.
-   - Tap the file ending in **`.apk`** (for example, `StayNote-release.apk`) to download it to your phone.
-3. **Open the downloaded file**
-   - When the download finishes, tap **Open** from your browser notification—or open your phone's **Files** / **Downloads** app and tap the `.apk` file.
-4. **Allow installation (one-time Android setting)**
+You can grab the Android installer file (`.apk`) in either of two easy places:
+
+- **Direct download in this repository (fastest):**
+  1. Open **[`releases/StayNote.apk`](releases/StayNote.apk)** in the file list above.
+  2. Tap **Download raw file** (the download arrow button, or **View raw**) to save **`StayNote.apk`** to your phone.
+- **Or from GitHub Releases:**
+  1. On this GitHub page, tap **Releases** (on mobile, scroll down to **Releases**; on desktop, look on the right sidebar under **Releases**).
+  2. Under the newest release at the top, tap **Assets** if collapsed, then tap **`StayNote.apk`** to download it.
+
+Once **`StayNote.apk`** finishes downloading:
+1. Tap **Open** on the download notification (or open your phone's **Files** / **Downloads** app and tap **`StayNote.apk`**).
+2. **Allow installation (one-time Android setting):**
    - If Android says *"For your security, your phone isn't allowed to install unknown apps from this source"*:
      1. Tap **Settings** on that popup.
      2. Turn **ON** **"Allow from this source"**.
      3. Tap your phone's **Back** button once.
-5. **Finish installing**
-   - Tap **Install**, wait a few seconds, and then tap **Open** to launch **StayNote**!
-   - Sign in with your **Google account** so your notes, calendar reminders, themes, and stickers sync automatically across devices.
+3. Tap **Install**, wait a few seconds, and tap **Open** to launch **StayNote**!
+4. Sign in with your **Google account** so your notes, calendar reminders, themes, and stickers sync automatically across devices.
 
 ### Option 2: Download the Project Files to Your Computer
 
