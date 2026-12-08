@@ -1,0 +1,127 @@
+{
+  "entities": {
+    "Note": {
+      "title": "Note",
+      "description": "A personal notebook note synced in real time across devices.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase UID" },
+        "title": { "type": "string", "description": "Note title" },
+        "content": { "type": "string", "description": "Note body content" },
+        "categoryId": { "type": "string", "description": "Category ID" },
+        "categoryName": { "type": "string", "description": "Category display name" },
+        "categoryColorArgb": { "type": "integer", "description": "ARGB color for category badge" },
+        "textColorArgb": { "type": "integer", "description": "ARGB color for note text" },
+        "backgroundColorArgb": { "type": "integer", "description": "ARGB color for note card background" },
+        "fontKey": { "type": "string", "description": "Font identifier key" },
+        "pinned": { "type": "boolean", "description": "Whether the note is pinned" },
+        "stickers": { "type": "array", "description": "Placed stickers on the note" },
+        "widgets": { "type": "array", "description": "Embedded interactive widgets" },
+        "linkedDate": { "type": "string", "description": "Optional YYYY-MM-DD linked calendar date" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "title", "content", "categoryId", "categoryName", "categoryColorArgb", "textColorArgb", "backgroundColorArgb", "fontKey", "pinned", "stickers", "widgets", "linkedDate", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "A note category with a custom color.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase UID" },
+        "name": { "type": "string", "description": "Category name" },
+        "colorArgb": { "type": "integer", "description": "ARGB color integer" },
+        "iconKey": { "type": "string", "description": "Icon identifier" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "name", "colorArgb", "iconKey", "createdAt", "updatedAt"]
+    },
+    "Reminder": {
+      "title": "Reminder",
+      "description": "A calendar event or reminder synced across devices.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase UID" },
+        "title": { "type": "string", "description": "Reminder title" },
+        "description": { "type": "string", "description": "Reminder notes" },
+        "dateKey": { "type": "string", "description": "YYYY-MM-DD date string" },
+        "timeMinutes": { "type": "integer", "description": "Minutes from midnight (0-1439)" },
+        "colorArgb": { "type": "integer", "description": "ARGB color integer" },
+        "completed": { "type": "boolean", "description": "Completion flag" },
+        "repeatRule": { "type": "string", "enum": ["NONE", "DAILY", "WEEKLY"], "description": "Repeat cadence" },
+        "linkedNoteId": { "type": "string", "description": "Optional linked note ID" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "title", "description", "dateKey", "timeMinutes", "colorArgb", "completed", "repeatRule", "linkedNoteId", "createdAt", "updatedAt"]
+    },
+    "AppearanceSettings": {
+      "title": "AppearanceSettings",
+      "description": "Synced theme customizer and typography preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase UID" },
+        "themeId": { "type": "string", "description": "Active theme preset ID" },
+        "fontKey": { "type": "string", "description": "Active app font key" },
+        "primaryColorArgb": { "type": "integer", "description": "Custom primary accent ARGB" },
+        "backgroundColorArgb": { "type": "integer", "description": "Custom background ARGB" },
+        "surfaceColorArgb": { "type": "integer", "description": "Custom card surface ARGB" },
+        "textColorArgb": { "type": "integer", "description": "Custom text ARGB" },
+        "useStrayKidsWallpaper": { "type": "boolean", "description": "Whether Stray Kids photo background is active" },
+        "wallpaperOverlayAlpha": { "type": "number", "description": "Background scrim opacity (0.15-0.85)" },
+        "cardOpacity": { "type": "number", "description": "Card opacity (0.55-1.0)" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "themeId", "fontKey", "primaryColorArgb", "backgroundColorArgb", "surfaceColorArgb", "textColorArgb", "useStrayKidsWallpaper", "wallpaperOverlayAlpha", "cardOpacity", "createdAt", "updatedAt"]
+    },
+    "SharedNote": {
+      "title": "SharedNote",
+      "description": "A real-time collaborative note shared across multiple Google users.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Creator UID" },
+        "ownerEmail": { "type": "string", "description": "Creator email" },
+        "ownerName": { "type": "string", "description": "Creator display name" },
+        "memberUids": { "type": "array", "description": "List of member UIDs" },
+        "memberEmails": { "type": "array", "description": "List of invited member emails (lowercased)" },
+        "title": { "type": "string", "description": "Note title" },
+        "content": { "type": "string", "description": "Note body" },
+        "categoryName": { "type": "string", "description": "Category label" },
+        "categoryColorArgb": { "type": "integer", "description": "Category color ARGB" },
+        "textColorArgb": { "type": "integer", "description": "Text color ARGB" },
+        "backgroundColorArgb": { "type": "integer", "description": "Card background color ARGB" },
+        "fontKey": { "type": "string", "description": "Font key" },
+        "stickers": { "type": "array", "description": "Placed stickers" },
+        "widgets": { "type": "array", "description": "Embedded widgets" },
+        "lastEditedBy": { "type": "string", "description": "Display name of last editor" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["ownerId", "ownerEmail", "ownerName", "memberUids", "memberEmails", "title", "content", "categoryName", "categoryColorArgb", "textColorArgb", "backgroundColorArgb", "fontKey", "stickers", "widgets", "lastEditedBy", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/Note" },
+      "description": "User's personal real-time synced notes"
+    },
+    "/users/{userId}/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "User's custom colored categories"
+    },
+    "/users/{userId}/reminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/Reminder" },
+      "description": "User's calendar reminders"
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AppearanceSettings" },
+      "description": "User's theme and font settings"
+    },
+    "/shared_notes/{sharedNoteId}": {
+      "schema": { "$ref": "#/entities/SharedNote" },
+      "description": "Collaborative shared notes"
+    }
+  }
+}

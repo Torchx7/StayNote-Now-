@@ -1,0 +1,287 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidNote(data, expectedUserId) {
+      return data.userId is string && data.userId == expectedUserId &&
+             data.title is string && data.title.size() <= 200 &&
+             data.content is string && data.content.size() <= 20000 &&
+             data.categoryId is string && data.categoryId.size() <= 128 &&
+             data.categoryName is string && data.categoryName.size() <= 60 &&
+             data.categoryColorArgb is int &&
+             data.textColorArgb is int &&
+             data.backgroundColorArgb is int &&
+             data.fontKey is string && data.fontKey.size() >= 1 && data.fontKey.size() <= 40 &&
+             data.pinned is bool &&
+             data.stickers is list && data.stickers.size() <= 30 &&
+             (data.stickers.size() == 0 || data.stickers[0] is map) &&
+             data.widgets is list && data.widgets.size() <= 20 &&
+             (data.widgets.size() == 0 || data.widgets[0] is map) &&
+             data.linkedDate is string && data.linkedDate.size() <= 20 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCategory(data, expectedUserId) {
+      return data.userId is string && data.userId == expectedUserId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 40 &&
+             data.colorArgb is int &&
+             data.iconKey is string && data.iconKey.size() >= 1 && data.iconKey.size() <= 40 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidReminder(data, expectedUserId) {
+      return data.userId is string && data.userId == expectedUserId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+             data.description is string && data.description.size() <= 1000 &&
+             data.dateKey is string && data.dateKey.size() == 10 &&
+             data.timeMinutes is int && data.timeMinutes >= 0 && data.timeMinutes < 1440 &&
+             data.colorArgb is int &&
+             data.completed is bool &&
+             data.repeatRule in ['NONE', 'DAILY', 'WEEKLY'] &&
+             data.linkedNoteId is string && data.linkedNoteId.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAppearanceSettings(data, expectedUserId) {
+      return data.userId is string && data.userId == expectedUserId &&
+             data.themeId is string && data.themeId.size() >= 1 && data.themeId.size() <= 40 &&
+             data.fontKey is string && data.fontKey.size() >= 1 && data.fontKey.size() <= 40 &&
+             data.primaryColorArgb is int &&
+             data.backgroundColorArgb is int &&
+             data.surfaceColorArgb is int &&
+             data.textColorArgb is int &&
+             data.useStrayKidsWallpaper is bool &&
+             data.wallpaperOverlayAlpha is number && data.wallpaperOverlayAlpha >= 0.0 && data.wallpaperOverlayAlpha <= 1.0 &&
+             data.cardOpacity is number && data.cardOpacity >= 0.3 && data.cardOpacity <= 1.0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSharedNote(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.ownerEmail is string && data.ownerEmail.size() <= 120 &&
+             data.ownerName is string && data.ownerName.size() <= 80 &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 20 &&
+             data.memberUids[0] is string &&
+             data.memberEmails is list && data.memberEmails.size() <= 20 &&
+             (data.memberEmails.size() == 0 || data.memberEmails[0] is string) &&
+             data.title is string && data.title.size() <= 200 &&
+             data.content is string && data.content.size() <= 20000 &&
+             data.categoryName is string && data.categoryName.size() <= 60 &&
+             data.categoryColorArgb is int &&
+             data.textColorArgb is int &&
+             data.backgroundColorArgb is int &&
+             data.fontKey is string && data.fontKey.size() >= 1 && data.fontKey.size() <= 40 &&
+             data.stickers is list && data.stickers.size() <= 30 &&
+             (data.stickers.size() == 0 || data.stickers[0] is map) &&
+             data.widgets is list && data.widgets.size() <= 20 &&
+             (data.widgets.size() == 0 || data.widgets[0] is map) &&
+             data.lastEditedBy is string && data.lastEditedBy.size() <= 80 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isSharedMember(data) {
+      return isSignedIn() && (
+        request.auth.uid in data.memberUids ||
+        (request.auth.token.email != null &&
+         request.auth.token.email_verified == true &&
+         request.auth.token.email.lower() in data.memberEmails)
+      );
+    }
+
+    match /users/{userId} {
+      match /notes/{noteId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(noteId);
+        allow create: if isOwner(userId) &&
+                         isValidId(noteId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'content', 'categoryId', 'categoryName',
+                           'categoryColorArgb', 'textColorArgb', 'backgroundColorArgb',
+                           'fontKey', 'pinned', 'stickers', 'widgets', 'linkedDate',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'content', 'categoryId', 'categoryName',
+                           'categoryColorArgb', 'textColorArgb', 'backgroundColorArgb',
+                           'fontKey', 'pinned', 'stickers', 'widgets', 'linkedDate',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidNote(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(noteId) &&
+                         isValidNote(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'content', 'categoryId', 'categoryName',
+                           'categoryColorArgb', 'textColorArgb', 'backgroundColorArgb',
+                           'fontKey', 'pinned', 'stickers', 'widgets', 'linkedDate',
+                           'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(noteId);
+      }
+
+      match /categories/{categoryId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(categoryId);
+        allow create: if isOwner(userId) &&
+                         isValidId(categoryId) &&
+                         incoming().keys().hasAll(['userId', 'name', 'colorArgb', 'iconKey', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'colorArgb', 'iconKey', 'createdAt', 'updatedAt']) &&
+                         isValidCategory(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(categoryId) &&
+                         isValidCategory(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'colorArgb', 'iconKey', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(categoryId);
+      }
+
+      match /reminders/{reminderId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(reminderId);
+        allow create: if isOwner(userId) &&
+                         isValidId(reminderId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'description', 'dateKey', 'timeMinutes',
+                           'colorArgb', 'completed', 'repeatRule', 'linkedNoteId',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'description', 'dateKey', 'timeMinutes',
+                           'colorArgb', 'completed', 'repeatRule', 'linkedNoteId',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidReminder(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(reminderId) &&
+                         isValidReminder(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'description', 'dateKey', 'timeMinutes',
+                           'colorArgb', 'completed', 'repeatRule', 'linkedNoteId',
+                           'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(reminderId);
+      }
+
+      match /settings/{settingId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(settingId);
+        allow create: if isOwner(userId) &&
+                         isValidId(settingId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'themeId', 'fontKey', 'primaryColorArgb',
+                           'backgroundColorArgb', 'surfaceColorArgb', 'textColorArgb',
+                           'useStrayKidsWallpaper', 'wallpaperOverlayAlpha', 'cardOpacity',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'themeId', 'fontKey', 'primaryColorArgb',
+                           'backgroundColorArgb', 'surfaceColorArgb', 'textColorArgb',
+                           'useStrayKidsWallpaper', 'wallpaperOverlayAlpha', 'cardOpacity',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidAppearanceSettings(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(settingId) &&
+                         isValidAppearanceSettings(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'themeId', 'fontKey', 'primaryColorArgb',
+                           'backgroundColorArgb', 'surfaceColorArgb', 'textColorArgb',
+                           'useStrayKidsWallpaper', 'wallpaperOverlayAlpha', 'cardOpacity',
+                           'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(settingId);
+      }
+    }
+
+    match /shared_notes/{sharedNoteId} {
+      allow list: if isSharedMember(existing());
+      allow get: if isValidId(sharedNoteId) && isSharedMember(existing());
+      allow create: if isSignedIn() &&
+                       isValidId(sharedNoteId) &&
+                       incoming().ownerId == request.auth.uid &&
+                       request.auth.uid in incoming().memberUids &&
+                       incoming().keys().hasAll([
+                         'ownerId', 'ownerEmail', 'ownerName', 'memberUids', 'memberEmails',
+                         'title', 'content', 'categoryName', 'categoryColorArgb',
+                         'textColorArgb', 'backgroundColorArgb', 'fontKey',
+                         'stickers', 'widgets', 'lastEditedBy', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerId', 'ownerEmail', 'ownerName', 'memberUids', 'memberEmails',
+                         'title', 'content', 'categoryName', 'categoryColorArgb',
+                         'textColorArgb', 'backgroundColorArgb', 'fontKey',
+                         'stickers', 'widgets', 'lastEditedBy', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidSharedNote(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(sharedNoteId) &&
+                       isValidSharedNote(incoming()) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (existing().ownerId == request.auth.uid &&
+                          request.auth.uid in incoming().memberUids &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'memberUids', 'memberEmails', 'title', 'content',
+                            'categoryName', 'categoryColorArgb', 'textColorArgb',
+                            'backgroundColorArgb', 'fontKey', 'stickers', 'widgets',
+                            'lastEditedBy', 'updatedAt'
+                          ])) ||
+                         (isSharedMember(existing()) &&
+                          incoming().memberUids == existing().memberUids &&
+                          incoming().memberEmails == existing().memberEmails &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'title', 'content', 'categoryName', 'categoryColorArgb',
+                            'textColorArgb', 'backgroundColorArgb', 'fontKey',
+                            'stickers', 'widgets', 'lastEditedBy', 'updatedAt'
+                          ])) ||
+                         (request.auth.token.email != null &&
+                          request.auth.token.email_verified == true &&
+                          request.auth.token.email.lower() in existing().memberEmails &&
+                          incoming().memberEmails == existing().memberEmails &&
+                          request.auth.uid in incoming().memberUids &&
+                          incoming().memberUids.hasAll(existing().memberUids) &&
+                          incoming().memberUids.size() <= existing().memberUids.size() + 1 &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'memberUids', 'updatedAt'
+                          ]))
+                       );
+      allow delete: if isSignedIn() && isValidId(sharedNoteId) && existing().ownerId == request.auth.uid;
+    }
+  }
+}
