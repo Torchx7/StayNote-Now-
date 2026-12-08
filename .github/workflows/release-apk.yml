@@ -28,8 +28,28 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Restore signing keystore
-        run: base64 -d debug.keystore.base64 > debug.keystore
+      - name: Accept Android SDK licenses
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ -n "$SDK_ROOT" ] && [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+
+      - name: Prepare signing keystore
+        run: |
+          if [ -f debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          elif [ ! -f debug.keystore ]; then
+            keytool -genkeypair \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
 
       - name: Build StayNote APK
         run: |
@@ -50,6 +70,6 @@ jobs:
           name: StayNote v1.0.${{ github.run_number }}
           body: |
             Download **StayNote.apk** below to install StayNote on your Android phone.
-            See the [README](../blob/main/README.md) for simple step-by-step installation instructions.
+            See the README in this repository for simple step-by-step installation instructions.
           files: StayNote.apk
           make_latest: true
