@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8" standalone="no"?>
 <resources>
     <string name="firestore_database_id" translatable="false">ai-studio-android-starnote-b0691c76-67bc-474f-aa65-83b674a017b9</string>
+    <string name="recaptcha_site_key" translatable="false">6LdepEIuAAAAALxGldeMQ-9PHaAzVdC3t8tI7NE_</string>
 </resources>

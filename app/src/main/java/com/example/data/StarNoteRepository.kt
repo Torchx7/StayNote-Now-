@@ -3,7 +3,9 @@ package com.example.data
 import android.content.Context
 import com.example.R
 import com.example.model.AppearanceSettings
+import com.example.model.CalendarDaySticker
 import com.example.model.CategoryItem
+import com.example.model.CustomStickerItem
 import com.example.model.NoteItem
 import com.example.model.ReminderItem
 import com.example.model.SharedNoteItem
@@ -86,6 +88,8 @@ class StarNoteRepository(
             val safeContent = note.content.take(20000)
             val safeStickers = note.stickers.take(30).map { it.toMap() }
             val safeWidgets = note.widgets.take(20).map { it.toMap() }
+            val safeStyle = note.noteThemeStyle.ifBlank { "SOLID" }.take(30)
+            val safeStrokes = note.drawingStrokes.take(120).map { it.toMap() }
 
             if (isNew) {
                 val payload = mapOf(
@@ -101,6 +105,8 @@ class StarNoteRepository(
                     "pinned" to note.pinned,
                     "stickers" to safeStickers,
                     "widgets" to safeWidgets,
+                    "noteThemeStyle" to safeStyle,
+                    "drawingStrokes" to safeStrokes,
                     "linkedDate" to note.linkedDate.take(20),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -120,6 +126,8 @@ class StarNoteRepository(
                         "pinned" to note.pinned,
                         "stickers" to safeStickers,
                         "widgets" to safeWidgets,
+                        "noteThemeStyle" to safeStyle,
+                        "drawingStrokes" to safeStrokes,
                         "linkedDate" to note.linkedDate.take(20),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
@@ -328,6 +336,7 @@ class StarNoteRepository(
                         "completed" to reminder.completed,
                         "repeatRule" to reminder.repeatRule.ifBlank { "NONE" },
                         "linkedNoteId" to reminder.linkedNoteId.take(128),
+                        "stickerKey" to reminder.stickerKey.take(400),
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
@@ -343,6 +352,7 @@ class StarNoteRepository(
                         "completed" to reminder.completed,
                         "repeatRule" to reminder.repeatRule.ifBlank { "NONE" },
                         "linkedNoteId" to reminder.linkedNoteId.take(128),
+                        "stickerKey" to reminder.stickerKey.take(400),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
@@ -386,6 +396,168 @@ class StarNoteRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // --- CUSTOM STICKERS ---
+    fun observeCustomStickers(userId: String): Flow<List<CustomStickerItem>> = flow {
+        require(userId.isNotBlank()) { "userId must not be blank" }
+        val path = "users/$userId/custom_stickers"
+        emitAll(
+            db.collection("users").document(userId).collection("custom_stickers")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(CustomStickerItem::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                }
+                .catch { error ->
+                    handleStreamError(error, userId, path)
+                    throw error
+                }
+        )
+    }
+
+    suspend fun saveCustomSticker(userId: String, sticker: CustomStickerItem): Result<CustomStickerItem> {
+        var docPath = "users/$userId/custom_stickers"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            val safeLabel = sticker.label.trim().ifBlank { "My Sticker" }.take(32)
+            val safePrimary = sticker.primaryEmoji.trim().ifBlank { "✨" }.take(16)
+            val safeAccent = sticker.accentEmoji.trim().take(16)
+            val safeShape = sticker.shape.ifBlank { "SQUIRCLE" }
+            val safeSource = sticker.source.ifBlank { "DIY" }
+            val safeStrokes = sticker.doodleStrokes.take(40).map { it.toMap() }
+            val col = db.collection("users").document(uid).collection("custom_stickers")
+            val isNew = sticker.id.isBlank()
+            val docRef = if (isNew) col.document() else col.document(sticker.id)
+            docPath = docRef.path
+
+            if (isNew) {
+                docRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "label" to safeLabel,
+                        "primaryEmoji" to safePrimary,
+                        "accentEmoji" to safeAccent,
+                        "shape" to safeShape,
+                        "bgStartArgb" to sticker.bgStartArgb,
+                        "bgEndArgb" to sticker.bgEndArgb,
+                        "borderArgb" to sticker.borderArgb,
+                        "tiltDeg" to sticker.tiltDeg.coerceIn(-25.0, 25.0),
+                        "doodleStrokes" to safeStrokes,
+                        "source" to safeSource,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                docRef.update(
+                    mapOf(
+                        "label" to safeLabel,
+                        "primaryEmoji" to safePrimary,
+                        "accentEmoji" to safeAccent,
+                        "shape" to safeShape,
+                        "bgStartArgb" to sticker.bgStartArgb,
+                        "bgEndArgb" to sticker.bgEndArgb,
+                        "borderArgb" to sticker.borderArgb,
+                        "tiltDeg" to sticker.tiltDeg.coerceIn(-25.0, 25.0),
+                        "doodleStrokes" to safeStrokes,
+                        "source" to safeSource,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(
+                sticker.copy(
+                    id = docRef.id,
+                    userId = uid,
+                    label = safeLabel,
+                    primaryEmoji = safePrimary,
+                    accentEmoji = safeAccent
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCustomSticker(userId: String, stickerId: String): Result<Unit> {
+        val docPath = "users/$userId/custom_stickers/$stickerId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            require(stickerId.isNotBlank())
+            db.collection("users").document(uid).collection("custom_stickers").document(stickerId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // --- CALENDAR DAY STICKERS ---
+    fun observeCalendarDayStickers(userId: String): Flow<List<CalendarDaySticker>> = flow {
+        require(userId.isNotBlank()) { "userId must not be blank" }
+        val path = "users/$userId/calendar_stickers"
+        emitAll(
+            db.collection("users").document(userId).collection("calendar_stickers")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(CalendarDaySticker::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    handleStreamError(error, userId, path)
+                    throw error
+                }
+        )
+    }
+
+    suspend fun saveCalendarDayStickers(
+        userId: String,
+        dateKey: String,
+        stickerKeys: List<String>
+    ): Result<Unit> {
+        val docPath = "users/$userId/calendar_stickers/$dateKey"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            require(dateKey.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$"))) { "Invalid dateKey" }
+            val safeKeys = stickerKeys.map { it.trim().take(400) }.filter { it.isNotEmpty() }.distinct().take(3)
+            val docRef = db.collection("users").document(uid).collection("calendar_stickers").document(dateKey)
+            if (safeKeys.isEmpty()) {
+                docRef.delete().await()
+            } else {
+                val existing = docRef.get().await()
+                if (existing.exists()) {
+                    docRef.update(
+                        mapOf(
+                            "stickerKeys" to safeKeys,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                } else {
+                    docRef.set(
+                        mapOf(
+                            "userId" to uid,
+                            "stickerKeys" to safeKeys,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
             Result.failure(e)
         }
     }
@@ -496,7 +668,7 @@ class StarNoteRepository(
             val payload = mapOf(
                 "ownerId" to uid,
                 "ownerEmail" to ownerEmail.trim().lowercase().take(120),
-                "ownerName" to ownerName.ifBlank { "StarNote User" }.take(80),
+                "ownerName" to ownerName.ifBlank { "StayNote User" }.take(80),
                 "memberUids" to listOf(uid),
                 "memberEmails" to cleanEmails,
                 "title" to note.title.take(200),
@@ -508,7 +680,9 @@ class StarNoteRepository(
                 "fontKey" to note.fontKey.ifBlank { "plus_jakarta" }.take(40),
                 "stickers" to note.stickers.take(30).map { it.toMap() },
                 "widgets" to note.widgets.take(20).map { it.toMap() },
-                "lastEditedBy" to ownerName.ifBlank { "StarNote User" }.take(80),
+                "noteThemeStyle" to note.noteThemeStyle.ifBlank { "SOLID" }.take(30),
+                "drawingStrokes" to note.drawingStrokes.take(120).map { it.toMap() },
+                "lastEditedBy" to ownerName.ifBlank { "StayNote User" }.take(80),
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -552,6 +726,8 @@ class StarNoteRepository(
                     "fontKey" to note.fontKey.ifBlank { "plus_jakarta" }.take(40),
                     "stickers" to note.stickers.take(30).map { it.toMap() },
                     "widgets" to note.widgets.take(20).map { it.toMap() },
+                    "noteThemeStyle" to note.noteThemeStyle.ifBlank { "SOLID" }.take(30),
+                    "drawingStrokes" to note.drawingStrokes.take(120).map { it.toMap() },
                     "lastEditedBy" to editorName.ifBlank { "Collaborator" }.take(80),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )

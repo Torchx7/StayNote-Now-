@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material3.AlertDialog
@@ -47,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.SharedNoteItem
 import com.example.model.UiState
+import com.example.ui.components.NotePaperBackground
 import com.example.ui.components.StickerBadge
 import com.example.ui.theme.AppFontOption
 import com.example.ui.theme.LocalStarNotePalette
@@ -196,13 +198,14 @@ fun SharedNotesScreen(
                             val fontFamily = AppFontOption.fromKey(note.fontKey).fontFamily
                             val isOwner = note.ownerId == currentUserId
 
-                            Surface(
+                            NotePaperBackground(
+                                styleKey = note.noteThemeStyle,
+                                backgroundColor = bg,
+                                accentColor = catColor,
                                 shape = RoundedCornerShape(20.dp),
-                                color = bg,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .border(1.5.dp, catColor.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
-                                    .clip(RoundedCornerShape(20.dp))
                                     .clickable { onOpenSharedNote(note) }
                                     .testTag("shared_note_card_${note.id}")
                             ) {
@@ -252,15 +255,39 @@ fun SharedNotesScreen(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
-                                        if (note.memberEmails.isNotEmpty()) {
+                                        if (note.memberEmails.isNotEmpty() || note.drawingStrokes.isNotEmpty()) {
                                             Spacer(modifier = Modifier.height(6.dp))
-                                            Text(
-                                                text = "Invited: ${note.memberEmails.joinToString(", ")}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = catColor,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                if (note.memberEmails.isNotEmpty()) {
+                                                    Text(
+                                                        text = "Invited: ${note.memberEmails.joinToString(", ")}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = catColor,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false)
+                                                    )
+                                                }
+                                                if (note.drawingStrokes.isNotEmpty()) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Icon(
+                                                            Icons.Rounded.Brush,
+                                                            contentDescription = "Has sketch",
+                                                            tint = catColor,
+                                                            modifier = Modifier.size(12.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(3.dp))
+                                                        Text(
+                                                            text = "${note.drawingStrokes.size}",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = txt.copy(alpha = 0.72f)
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
 

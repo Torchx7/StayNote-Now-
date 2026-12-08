@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/starnote_icon_1796766489459"
+        android:drawable="@drawable/staynote_icon_1796769165540"
         android:gravity="center" />
 </layer-list>

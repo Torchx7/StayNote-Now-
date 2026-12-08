@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GridView
@@ -54,13 +56,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.model.CategoryItem
 import com.example.model.NoteItem
 import com.example.model.UiState
+import com.example.ui.components.NotePaperBackground
 import com.example.ui.components.StickerBadge
 import com.example.ui.theme.AppFontOption
 import com.example.ui.theme.LocalStarNotePalette
@@ -99,18 +105,35 @@ fun NotesHomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
-                    Text(
-                        text = "StarNote",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                    Text(
-                        text = "Synced across all your devices",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.78f)
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        shadowElevation = 3.dp,
+                        modifier = Modifier.size(42.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.staynote_icon_1796769165540),
+                            contentDescription = "StayNote logo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = "StayNote",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = "Synced across all your devices",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.78f)
+                        )
+                    }
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -355,14 +378,14 @@ private fun NotePreviewCard(
         ts?.toDate()?.let { SimpleDateFormat("MMM d", Locale.getDefault()).format(it) } ?: "Now"
     }
 
-    Surface(
+    NotePaperBackground(
+        styleKey = note.noteThemeStyle,
+        backgroundColor = cardBg,
+        accentColor = catColor,
         shape = RoundedCornerShape(20.dp),
-        color = cardBg,
-        tonalElevation = 2.dp,
         modifier = Modifier
             .fillMaxWidth()
             .border(1.dp, catColor.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
-            .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
             .testTag("note_card_${note.id}")
     ) {
@@ -488,6 +511,22 @@ private fun NotePreviewCard(
                             Spacer(modifier = Modifier.width(2.dp))
                             Text(
                                 text = "${note.widgets.size}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cardText.copy(alpha = 0.7f)
+                            )
+                        }
+                    }
+                    if (note.drawingStrokes.isNotEmpty()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Rounded.Brush,
+                                contentDescription = "Has sketch",
+                                tint = catColor,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Spacer(modifier = Modifier.width(2.dp))
+                            Text(
+                                text = "${note.drawingStrokes.size}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = cardText.copy(alpha = 0.7f)
                             )

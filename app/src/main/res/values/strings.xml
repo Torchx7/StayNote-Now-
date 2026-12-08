@@ -1,8 +1,8 @@
 <resources>
-    <string name="app_name">StarNote</string>
+    <string name="app_name">StayNote</string>
     <string name="stray_kids_wallpaper_desc">Stray Kids theme wallpaper</string>
     <string name="sign_in_with_google">Sign in with Google</string>
     <string name="sync_banner_subtitle">Real-time sync, shared notes, calendar reminders, stickers, custom widgets, fonts &amp; Stray Kids theme</string>
     <string name="reminder_channel_name">Calendar Reminders</string>
-    <string name="reminder_channel_desc">Notifications for scheduled StarNote calendar reminders</string>
+    <string name="reminder_channel_desc">Notifications for scheduled StayNote calendar reminders</string>
 </resources>

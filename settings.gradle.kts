@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "StarNote"
+rootProject.name = "StayNote"
 
 include(":app")

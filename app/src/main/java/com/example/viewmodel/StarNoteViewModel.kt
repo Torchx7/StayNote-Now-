@@ -3,9 +3,12 @@ package com.example.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.ai.StickerAiGenerator
 import com.example.data.StarNoteRepository
 import com.example.model.AppearanceSettings
+import com.example.model.CalendarDaySticker
 import com.example.model.CategoryItem
+import com.example.model.CustomStickerItem
 import com.example.model.NoteItem
 import com.example.model.ReminderItem
 import com.example.model.SharedNoteItem
@@ -13,25 +16,39 @@ import com.example.model.ThemePreset
 import com.example.model.UiState
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+sealed interface AiStickerUiState {
+    data object Idle : AiStickerUiState
+    data object Loading : AiStickerUiState
+    data class Success(val sticker: CustomStickerItem) : AiStickerUiState
+    data class Error(val message: String) : AiStickerUiState
+}
+
 class StarNoteViewModel(
     private val repository: StarNoteRepository,
     val currentUserId: String,
     val currentUserEmail: String,
-    val currentUserName: String
+    val currentUserName: String,
+    private val stickerAiGenerator: StickerAiGenerator = StickerAiGenerator()
 ) : ViewModel() {
 
     private val _feedback = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val feedback = _feedback.asSharedFlow()
+
+    private val _aiStickerState = MutableStateFlow<AiStickerUiState>(AiStickerUiState.Idle)
+    val aiStickerState: StateFlow<AiStickerUiState> = _aiStickerState.asStateFlow()
 
     private fun <T> Flow<T>.toUiStateFlow(label: String): StateFlow<UiState<T>> =
         this.map<T, UiState<T>> { UiState.Success(it) }
@@ -62,6 +79,12 @@ class StarNoteViewModel(
     val sharedNotesState: StateFlow<UiState<List<SharedNoteItem>>> =
         repository.observeSharedNotes(currentUserId, currentUserEmail).toUiStateFlow("shared notes")
 
+    val customStickersState: StateFlow<UiState<List<CustomStickerItem>>> =
+        repository.observeCustomStickers(currentUserId).toUiStateFlow("custom stickers")
+
+    val calendarStickersState: StateFlow<UiState<List<CalendarDaySticker>>> =
+        repository.observeCalendarDayStickers(currentUserId).toUiStateFlow("calendar stickers")
+
     val appearance: StateFlow<AppearanceSettings> =
         repository.observeAppearance(currentUserId)
             .catch { error ->
@@ -80,6 +103,60 @@ class StarNoteViewModel(
     init {
         viewModelScope.launch {
             repository.ensureDefaultCategories(currentUserId)
+        }
+    }
+
+    fun generateAiSticker(prompt: String) {
+        viewModelScope.launch {
+            _aiStickerState.value = AiStickerUiState.Loading
+            try {
+                val created = stickerAiGenerator.generateSticker(currentUserId, prompt)
+                _aiStickerState.value = AiStickerUiState.Success(created)
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "AI sticker generation timed out", e)
+                _aiStickerState.value = AiStickerUiState.Error(
+                    "Google AI sticker generation timed out. Please try again."
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "AI sticker generation failed", e)
+                _aiStickerState.value = AiStickerUiState.Error(
+                    e.localizedMessage ?: "Failed to design sticker with Google AI."
+                )
+            }
+        }
+    }
+
+    fun clearAiStickerState() {
+        _aiStickerState.value = AiStickerUiState.Idle
+    }
+
+    fun saveCustomSticker(sticker: CustomStickerItem, onSaved: (CustomStickerItem) -> Unit = {}) {
+        viewModelScope.launch {
+            repository.saveCustomSticker(currentUserId, sticker)
+                .onSuccess { saved ->
+                    _feedback.tryEmit("Custom sticker saved")
+                    onSaved(saved)
+                }
+                .onFailure { e ->
+                    _feedback.tryEmit(e.localizedMessage ?: "Failed to save custom sticker")
+                }
+        }
+    }
+
+    fun deleteCustomSticker(stickerId: String) {
+        viewModelScope.launch {
+            repository.deleteCustomSticker(currentUserId, stickerId)
+                .onSuccess { _feedback.tryEmit("Sticker removed") }
+                .onFailure { e -> _feedback.tryEmit(e.localizedMessage ?: "Failed to remove sticker") }
+        }
+    }
+
+    fun saveCalendarDayStickers(dateKey: String, stickerKeys: List<String>) {
+        viewModelScope.launch {
+            repository.saveCalendarDayStickers(currentUserId, dateKey, stickerKeys)
+                .onFailure { e -> _feedback.tryEmit(e.localizedMessage ?: "Failed to save calendar stickers") }
         }
     }
 
@@ -202,6 +279,8 @@ class StarNoteViewModel(
                 fontKey = note.fontKey,
                 stickers = note.stickers,
                 widgets = note.widgets,
+                noteThemeStyle = note.noteThemeStyle,
+                drawingStrokes = note.drawingStrokes,
                 lastEditedBy = currentUserName
             )
             repository.createSharedNote(currentUserId, currentUserEmail, currentUserName, shared)
@@ -275,7 +354,7 @@ class StarNoteViewModel(
     }
 
     private companion object {
-        const val TAG = "StarNoteVM"
+        const val TAG = "StayNoteVM"
         const val STOP_TIMEOUT_MILLIS = 5000L
     }
 }

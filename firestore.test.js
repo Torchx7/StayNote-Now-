@@ -56,6 +56,8 @@ function validNotePayload(uid, overrides = {}) {
     pinned: true,
     stickers: [{ id: "st_1", stickerKey: "compass_star", x: 0.8, y: 0.15, scale: 1.0 }],
     widgets: [{ id: "wg_1", type: "CHECKLIST", title: "Pack", data: "Lightstick|false" }],
+    noteThemeStyle: "LINED",
+    drawingStrokes: [{ colorArgb: 0xFF2563EB, strokeWidth: 6.0, alpha: 1.0, points: "0.10,0.10;0.50,0.50" }],
     linkedDate: "2026-12-12",
     createdAt: now,
     updatedAt: now,
@@ -80,6 +82,8 @@ function validSharedNotePayload(ownerUid, ownerEmail, overrides = {}) {
     fontKey: "poppins",
     stickers: [],
     widgets: [],
+    noteThemeStyle: "DOT_GRID",
+    drawingStrokes: [],
     lastEditedBy: "Alice",
     createdAt: now,
     updatedAt: now,
@@ -101,10 +105,12 @@ test("Personal notes: owner create, partial update, list, and delete succeed; cr
   const noteRef = aliceDb.collection("users").doc(ALICE_UID).collection("notes").doc("note_1");
   await assertSucceeds(noteRef.set(validNotePayload(ALICE_UID)));
 
-  // Partial update preserving createdAt
+  // Partial update preserving createdAt including drawing & per-note theme
   await assertSucceeds(noteRef.update({
     title: "Updated Packing List",
     pinned: false,
+    noteThemeStyle: "STRAY_KIDS",
+    drawingStrokes: [{ colorArgb: 0xFFFB7185, strokeWidth: 8.0, alpha: 0.9, points: "0.2,0.2;0.8,0.4" }],
     updatedAt: new Date(Date.now() - 500),
   }));
 
@@ -242,3 +248,84 @@ test("Shared notes: owner invites verified collaborator email; collaborator can 
   // Owner Alice can delete
   await assertSucceeds(sharedRef.delete());
 });
+
+test("Custom stickers, calendar day stickers, and reminder stickerKey enforce owner isolation and validation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: ALICE_EMAIL, email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: BOB_EMAIL, email_verified: true }).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("reminders").doc("rem_sticker").set({
+      userId: ALICE_UID,
+      title: "Concert Day",
+      description: "Bring lightstick",
+      dateKey: "2026-12-20",
+      timeMinutes: 1080,
+      colorArgb: 0xFF38BDF8,
+      completed: false,
+      repeatRule: "NONE",
+      linkedNoteId: "",
+      stickerKey: "g_bear",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("custom_stickers").doc("cs_1").set({
+      userId: ALICE_UID,
+      label: "Star Vibe",
+      primaryEmoji: "🌟",
+      accentEmoji: "🎧",
+      shape: "SQUIRCLE",
+      bgStartArgb: 0xFF38BDF8,
+      bgEndArgb: 0xFF818CF8,
+      borderArgb: 0xFFFFFFFF,
+      tiltDeg: -5.0,
+      doodleStrokes: [],
+      source: "GOOGLE_AI",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("custom_stickers").doc("cs_bad").set({
+      userId: ALICE_UID,
+      label: "Bad Shape",
+      primaryEmoji: "🌟",
+      accentEmoji: "",
+      shape: "TRIANGLE",
+      bgStartArgb: 0xFF38BDF8,
+      bgEndArgb: 0xFF818CF8,
+      borderArgb: 0xFFFFFFFF,
+      tiltDeg: 0.0,
+      doodleStrokes: [],
+      source: "DIY",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("calendar_stickers").doc("2026-12-20").set({
+      userId: ALICE_UID,
+      stickerKeys: ["g_bear", "g_star"],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("calendar_stickers").doc("2026-12-21").set({
+      userId: ALICE_UID,
+      stickerKeys: ["a", "b", "c", "d"],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("custom_stickers").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("calendar_stickers").get());
+});
+

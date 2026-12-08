@@ -227,6 +227,21 @@ fun AuthScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    shadowElevation = 10.dp,
+                    modifier = Modifier.size(84.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.staynote_icon_1796769165540),
+                        contentDescription = "StayNote app logo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Surface(
                     shape = RoundedCornerShape(22.dp),
                     color = Color(0xFF38BDF8).copy(alpha = 0.22f),
                     modifier = Modifier.clip(RoundedCornerShape(22.dp))
@@ -243,7 +258,7 @@ fun AuthScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "STARNOTE STUDIO",
+                            text = "STAYNOTE",
                             style = MaterialTheme.typography.labelLarge,
                             color = Color.White,
                             fontWeight = FontWeight.Bold

@@ -18,7 +18,7 @@ import com.example.model.ReminderItem
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val title = intent.getStringExtra(EXTRA_TITLE) ?: "StarNote Reminder"
+        val title = intent.getStringExtra(EXTRA_TITLE) ?: "StayNote Reminder"
         val description = intent.getStringExtra(EXTRA_DESC) ?: "Scheduled reminder"
         val notificationId = intent.getIntExtra(EXTRA_NOTIFICATION_ID, 1001)
 
@@ -37,7 +37,7 @@ class ReminderReceiver : BroadcastReceiver() {
         val notification = NotificationCompat.Builder(context, ReminderScheduler.CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher_round)
             .setContentTitle(title)
-            .setContentText(description.ifBlank { "Tap to open StarNote calendar" })
+            .setContentText(description.ifBlank { "Tap to open StayNote calendar" })
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pendingOpen)

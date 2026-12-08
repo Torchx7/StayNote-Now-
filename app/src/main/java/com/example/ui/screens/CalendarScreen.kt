@@ -23,13 +23,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddReaction
 import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -64,6 +68,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.example.model.CalendarDaySticker
+import com.example.model.CustomStickerItem
 import com.example.model.DateUtils
 import com.example.model.NoteItem
 import com.example.model.ReminderItem
@@ -71,19 +77,39 @@ import com.example.model.RepeatRule
 import com.example.model.UiState
 import com.example.notifications.ReminderScheduler
 import com.example.ui.components.ColorWheelDialog
+import com.example.ui.components.CustomStickerStudioDialog
+import com.example.ui.components.StickerBadge
+import com.example.ui.components.StickerCatalog
+import com.example.ui.components.StickerPickerDialog
+import com.example.ui.components.StudioMode
 import com.example.ui.theme.LocalStarNotePalette
 import com.example.ui.theme.isDark
 import com.example.ui.theme.toArgbLong
 import com.example.ui.theme.toComposeColor
+import com.example.viewmodel.AiStickerUiState
 import java.util.Calendar
+import java.util.Locale
+
+private sealed interface CalendarStickerTarget {
+    data class CalendarDate(val dateKey: String) : CalendarStickerTarget
+    data class ReminderDraft(val onSelected: (String) -> Unit) : CalendarStickerTarget
+}
 
 @Composable
 fun CalendarScreen(
     remindersState: UiState<List<ReminderItem>>,
     notesState: UiState<List<NoteItem>>,
+    calendarStickersState: UiState<List<CalendarDaySticker>>,
+    customStickers: List<CustomStickerItem>,
+    aiStickerState: AiStickerUiState,
     onSaveReminder: (ReminderItem, (ReminderItem) -> Unit) -> Unit,
     onToggleReminder: (ReminderItem) -> Unit,
     onDeleteReminder: (String) -> Unit,
+    onSaveCalendarDayStickers: (String, List<String>) -> Unit,
+    onGenerateAiSticker: (String) -> Unit,
+    onClearAiState: () -> Unit,
+    onSaveCustomSticker: (CustomStickerItem, (CustomStickerItem) -> Unit) -> Unit,
+    onDeleteCustomSticker: (String) -> Unit,
     onOpenNote: (NoteItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -95,6 +121,9 @@ fun CalendarScreen(
     var selectedDateKey by remember { mutableStateOf(DateUtils.todayKey()) }
     var showReminderDialog by remember { mutableStateOf(false) }
 
+    var activeStickerTarget by remember { mutableStateOf<CalendarStickerTarget?>(null) }
+    var studioRequest by remember { mutableStateOf<Pair<StudioMode, CalendarStickerTarget>?>(null) }
+
     val notificationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
         onResult = {}
@@ -102,6 +131,7 @@ fun CalendarScreen(
 
     val allReminders = (remindersState as? UiState.Success)?.data ?: emptyList()
     val allNotes = (notesState as? UiState.Success)?.data ?: emptyList()
+    val allCalendarStickers = (calendarStickersState as? UiState.Success)?.data ?: emptyList()
 
     val remindersByDate = remember(allReminders) {
         allReminders.groupBy { it.dateKey }
@@ -109,9 +139,13 @@ fun CalendarScreen(
     val notesByDate = remember(allNotes) {
         allNotes.filter { it.linkedDate.isNotBlank() }.groupBy { it.linkedDate }
     }
+    val dayStickersMap = remember(allCalendarStickers) {
+        allCalendarStickers.associate { it.dateKey to it.stickerKeys }
+    }
 
     val dayReminders = remindersByDate[selectedDateKey].orEmpty()
     val dayNotes = notesByDate[selectedDateKey].orEmpty()
+    val selectedDayStickers = dayStickersMap[selectedDateKey].orEmpty()
     val todayKey = DateUtils.todayKey()
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -137,7 +171,7 @@ fun CalendarScreen(
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
-                            text = "Schedule reminders & view linked notes",
+                            text = "Add stickers, schedule reminders & view linked notes",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.78f)
                         )
@@ -225,11 +259,13 @@ fun CalendarScreen(
                                             val isToday = key == todayKey
                                             val dayRems = remindersByDate[key].orEmpty()
                                             val hasNotes = !notesByDate[key].isNullOrEmpty()
+                                            val cellStickerKey = dayStickersMap[key]?.firstOrNull()
+                                                ?: dayRems.firstOrNull { it.stickerKey.isNotBlank() }?.stickerKey
 
                                             Box(
                                                 modifier = Modifier
                                                     .weight(1f)
-                                                    .aspectRatio(1f)
+                                                    .aspectRatio(0.92f)
                                                     .padding(2.dp)
                                                     .clip(RoundedCornerShape(12.dp))
                                                     .background(
@@ -243,10 +279,13 @@ fun CalendarScreen(
                                                     .testTag("calendar_day_$dayNum"),
                                                 contentAlignment = Alignment.Center
                                             ) {
-                                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                Column(
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.Center
+                                                ) {
                                                     Text(
                                                         text = dayNum.toString(),
-                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        style = MaterialTheme.typography.bodySmall,
                                                         color = if (isSelected) {
                                                             if (palette.primary.isDark()) Color.White else Color(0xFF0F172A)
                                                         } else {
@@ -254,8 +293,11 @@ fun CalendarScreen(
                                                         },
                                                         fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal
                                                     )
-                                                    if (dayRems.isNotEmpty() || hasNotes) {
-                                                        Spacer(modifier = Modifier.height(2.dp))
+                                                    if (cellStickerKey != null) {
+                                                        Spacer(modifier = Modifier.height(1.dp))
+                                                        StickerBadge(stickerKey = cellStickerKey, size = 18.dp)
+                                                    } else if (dayRems.isNotEmpty() || hasNotes) {
+                                                        Spacer(modifier = Modifier.height(3.dp))
                                                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                                             dayRems.take(3).forEach { rem ->
                                                                 Box(
@@ -283,6 +325,85 @@ fun CalendarScreen(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            // Day Stickers Strip for Selected Date
+            item {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = palette.surface,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Day Stickers • $selectedDateKey",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = palette.text,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (selectedDayStickers.isEmpty()) {
+                                Text(
+                                    text = "Pin Google, emoji, or DIY stickers to this date",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.text.copy(alpha = 0.65f)
+                                )
+                            } else {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    selectedDayStickers.forEach { sKey ->
+                                        Box {
+                                            StickerBadge(stickerKey = sKey, size = 40.dp)
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .size(16.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(0xFF0F172A))
+                                                    .clickable {
+                                                        onSaveCalendarDayStickers(
+                                                            selectedDateKey,
+                                                            selectedDayStickers.filterNot { it == sKey }
+                                                        )
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = "Remove day sticker",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(10.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        TextButton(
+                            onClick = {
+                                activeStickerTarget = CalendarStickerTarget.CalendarDate(selectedDateKey)
+                            },
+                            enabled = selectedDayStickers.size < 3,
+                            modifier = Modifier.testTag("add_calendar_day_sticker_button")
+                        ) {
+                            Icon(Icons.Rounded.AddReaction, contentDescription = null, modifier = Modifier.size(18.dp), tint = palette.primary)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (selectedDayStickers.size >= 3) "Full (3)" else "Add",
+                                color = palette.primary,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 }
@@ -331,7 +452,7 @@ fun CalendarScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Tap + to add a reminder or link a note to this date.",
+                                text = "Tap + to add a reminder with a sticker or link a note.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.text.copy(alpha = 0.7f)
                             )
@@ -344,7 +465,7 @@ fun CalendarScreen(
                 val remColor = reminder.colorArgb.toComposeColor()
                 val hour = (reminder.timeMinutes / 60).toInt()
                 val min = (reminder.timeMinutes % 60).toInt()
-                val timeFormatted = String.format("%02d:%02d", hour, min)
+                val timeFormatted = String.format(Locale.US, "%02d:%02d", hour, min)
 
                 Surface(
                     shape = RoundedCornerShape(18.dp),
@@ -361,6 +482,10 @@ fun CalendarScreen(
                             checked = reminder.completed,
                             onCheckedChange = { onToggleReminder(reminder) }
                         )
+                        if (reminder.stickerKey.isNotBlank()) {
+                            StickerBadge(stickerKey = reminder.stickerKey, size = 34.dp)
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(
@@ -443,6 +568,9 @@ fun CalendarScreen(
                                 color = note.textColorArgb.toComposeColor().copy(alpha = 0.7f)
                             )
                         }
+                        if (note.stickers.isNotEmpty()) {
+                            StickerBadge(stickerKey = note.stickers.first().stickerKey, size = 34.dp)
+                        }
                     }
                 }
             }
@@ -466,8 +594,11 @@ fun CalendarScreen(
         NewReminderDialog(
             dateKey = selectedDateKey,
             defaultColorArgb = palette.primary.toArgbLong(),
+            onRequestPickSticker = { onPicked ->
+                activeStickerTarget = CalendarStickerTarget.ReminderDraft(onPicked)
+            },
             onDismiss = { showReminderDialog = false },
-            onSave = { title, desc, minutes, repeatRule, colorArgb ->
+            onSave = { title, desc, minutes, repeatRule, colorArgb, stickerKey ->
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     val granted = ContextCompat.checkSelfPermission(
                         context,
@@ -485,7 +616,8 @@ fun CalendarScreen(
                         timeMinutes = minutes.toLong(),
                         colorArgb = colorArgb,
                         completed = false,
-                        repeatRule = repeatRule.name
+                        repeatRule = repeatRule.name,
+                        stickerKey = stickerKey
                     )
                 ) { saved ->
                     ReminderScheduler.scheduleReminderNotification(context, saved)
@@ -494,14 +626,64 @@ fun CalendarScreen(
             }
         )
     }
+
+    activeStickerTarget?.let { target ->
+        StickerPickerDialog(
+            title = when (target) {
+                is CalendarStickerTarget.CalendarDate -> "Calendar Sticker (${target.dateKey})"
+                is CalendarStickerTarget.ReminderDraft -> "Reminder Sticker"
+            },
+            customStickers = customStickers,
+            onDismiss = { activeStickerTarget = null },
+            onSelectStickerKey = { chosenKey ->
+                when (target) {
+                    is CalendarStickerTarget.CalendarDate -> {
+                        val existing = dayStickersMap[target.dateKey].orEmpty()
+                        onSaveCalendarDayStickers(target.dateKey, (existing + chosenKey).distinct().take(3))
+                    }
+                    is CalendarStickerTarget.ReminderDraft -> {
+                        target.onSelected(chosenKey)
+                    }
+                }
+            },
+            onOpenDiyCreator = { studioRequest = StudioMode.DIY to target },
+            onOpenAiCreator = { studioRequest = StudioMode.GOOGLE_AI to target },
+            onDeleteCustomSticker = onDeleteCustomSticker
+        )
+    }
+
+    studioRequest?.let { (mode, target) ->
+        CustomStickerStudioDialog(
+            initialMode = mode,
+            aiStickerState = aiStickerState,
+            onGenerateAiSticker = onGenerateAiSticker,
+            onClearAiState = onClearAiState,
+            onSaveAndSelectSticker = { newCustom ->
+                onSaveCustomSticker(newCustom) { saved ->
+                    val portableKey = saved.toPortableKey()
+                    when (target) {
+                        is CalendarStickerTarget.CalendarDate -> {
+                            val existing = dayStickersMap[target.dateKey].orEmpty()
+                            onSaveCalendarDayStickers(target.dateKey, (existing + portableKey).distinct().take(3))
+                        }
+                        is CalendarStickerTarget.ReminderDraft -> {
+                            target.onSelected(portableKey)
+                        }
+                    }
+                }
+            },
+            onDismiss = { studioRequest = null }
+        )
+    }
 }
 
 @Composable
 private fun NewReminderDialog(
     dateKey: String,
     defaultColorArgb: Long,
+    onRequestPickSticker: ((String) -> Unit) -> Unit,
     onDismiss: () -> Unit,
-    onSave: (String, String, Int, RepeatRule, Long) -> Unit
+    onSave: (String, String, Int, RepeatRule, Long, String) -> Unit
 ) {
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
@@ -509,6 +691,7 @@ private fun NewReminderDialog(
     var minute by remember { mutableIntStateOf(0) }
     var repeatRule by remember { mutableStateOf(RepeatRule.NONE) }
     var colorArgb by remember { mutableLongStateOf(defaultColorArgb) }
+    var stickerKey by remember { mutableStateOf("") }
     var showColorWheel by remember { mutableStateOf(false) }
 
     AlertDialog(
@@ -516,7 +699,10 @@ private fun NewReminderDialog(
         shape = RoundedCornerShape(24.dp),
         title = { Text("New Reminder ($dateKey)") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -539,7 +725,7 @@ private fun NewReminderDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = String.format("Time: %02d:%02d", hour, minute),
+                        text = String.format(Locale.US, "Time: %02d:%02d", hour, minute),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -556,6 +742,23 @@ private fun NewReminderDialog(
                             onClick = { repeatRule = rule },
                             label = { Text(rule.label) }
                         )
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = { onRequestPickSticker { chosen -> stickerKey = chosen } },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("pick_reminder_sticker_button")
+                ) {
+                    if (stickerKey.isNotBlank()) {
+                        StickerBadge(stickerKey = stickerKey, size = 24.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Sticker: ${StickerCatalog.labelForKey(stickerKey)}")
+                    } else {
+                        Icon(Icons.Rounded.AddReaction, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Add Reminder Sticker")
                     }
                 }
 
@@ -581,7 +784,7 @@ private fun NewReminderDialog(
                 onClick = {
                     val clean = title.trim()
                     if (clean.isNotEmpty()) {
-                        onSave(clean, description.trim(), hour * 60 + minute, repeatRule, colorArgb)
+                        onSave(clean, description.trim(), hour * 60 + minute, repeatRule, colorArgb, stickerKey)
                     }
                 },
                 modifier = Modifier.testTag("save_reminder_button")

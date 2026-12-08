@@ -41,6 +41,8 @@ service cloud.firestore {
              (data.stickers.size() == 0 || data.stickers[0] is map) &&
              data.widgets is list && data.widgets.size() <= 20 &&
              (data.widgets.size() == 0 || data.widgets[0] is map) &&
+             (!('noteThemeStyle' in data) || (data.noteThemeStyle is string && data.noteThemeStyle.size() <= 30)) &&
+             (!('drawingStrokes' in data) || (data.drawingStrokes is list && data.drawingStrokes.size() <= 120 && (data.drawingStrokes.size() == 0 || data.drawingStrokes[0] is map))) &&
              data.linkedDate is string && data.linkedDate.size() <= 20 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -65,6 +67,32 @@ service cloud.firestore {
              data.completed is bool &&
              data.repeatRule in ['NONE', 'DAILY', 'WEEKLY'] &&
              data.linkedNoteId is string && data.linkedNoteId.size() <= 128 &&
+             (!('stickerKey' in data) || (data.stickerKey is string && data.stickerKey.size() <= 400)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCustomSticker(data, expectedUserId) {
+      return data.userId is string && data.userId == expectedUserId &&
+             data.label is string && data.label.size() >= 1 && data.label.size() <= 32 &&
+             data.primaryEmoji is string && data.primaryEmoji.size() >= 1 && data.primaryEmoji.size() <= 16 &&
+             data.accentEmoji is string && data.accentEmoji.size() <= 16 &&
+             data.shape in ['CIRCLE', 'SQUIRCLE', 'PILL', 'STAR', 'HEART'] &&
+             data.bgStartArgb is int &&
+             data.bgEndArgb is int &&
+             data.borderArgb is int &&
+             data.tiltDeg is number && data.tiltDeg >= -25.0 && data.tiltDeg <= 25.0 &&
+             data.doodleStrokes is list && data.doodleStrokes.size() <= 40 &&
+             (data.doodleStrokes.size() == 0 || data.doodleStrokes[0] is map) &&
+             data.source in ['DIY', 'GOOGLE_AI'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCalendarDaySticker(data, expectedUserId) {
+      return data.userId is string && data.userId == expectedUserId &&
+             data.stickerKeys is list && data.stickerKeys.size() <= 3 &&
+             (data.stickerKeys.size() == 0 || (data.stickerKeys[0] is string && data.stickerKeys[0].size() <= 400)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -103,6 +131,8 @@ service cloud.firestore {
              (data.stickers.size() == 0 || data.stickers[0] is map) &&
              data.widgets is list && data.widgets.size() <= 20 &&
              (data.widgets.size() == 0 || data.widgets[0] is map) &&
+             (!('noteThemeStyle' in data) || (data.noteThemeStyle is string && data.noteThemeStyle.size() <= 30)) &&
+             (!('drawingStrokes' in data) || (data.drawingStrokes is list && data.drawingStrokes.size() <= 120 && (data.drawingStrokes.size() == 0 || data.drawingStrokes[0] is map))) &&
              data.lastEditedBy is string && data.lastEditedBy.size() <= 80 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -132,8 +162,8 @@ service cloud.firestore {
                          incoming().keys().hasOnly([
                            'userId', 'title', 'content', 'categoryId', 'categoryName',
                            'categoryColorArgb', 'textColorArgb', 'backgroundColorArgb',
-                           'fontKey', 'pinned', 'stickers', 'widgets', 'linkedDate',
-                           'createdAt', 'updatedAt'
+                           'fontKey', 'pinned', 'stickers', 'widgets', 'noteThemeStyle',
+                           'drawingStrokes', 'linkedDate', 'createdAt', 'updatedAt'
                          ]) &&
                          isValidNote(incoming(), userId);
         allow update: if isOwner(userId) &&
@@ -144,8 +174,8 @@ service cloud.firestore {
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'title', 'content', 'categoryId', 'categoryName',
                            'categoryColorArgb', 'textColorArgb', 'backgroundColorArgb',
-                           'fontKey', 'pinned', 'stickers', 'widgets', 'linkedDate',
-                           'updatedAt'
+                           'fontKey', 'pinned', 'stickers', 'widgets', 'noteThemeStyle',
+                           'drawingStrokes', 'linkedDate', 'updatedAt'
                          ]);
         allow delete: if isOwner(userId) && isValidId(noteId);
       }
@@ -180,7 +210,7 @@ service cloud.firestore {
                          incoming().keys().hasOnly([
                            'userId', 'title', 'description', 'dateKey', 'timeMinutes',
                            'colorArgb', 'completed', 'repeatRule', 'linkedNoteId',
-                           'createdAt', 'updatedAt'
+                           'stickerKey', 'createdAt', 'updatedAt'
                          ]) &&
                          isValidReminder(incoming(), userId);
         allow update: if isOwner(userId) &&
@@ -191,9 +221,56 @@ service cloud.firestore {
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'title', 'description', 'dateKey', 'timeMinutes',
                            'colorArgb', 'completed', 'repeatRule', 'linkedNoteId',
-                           'updatedAt'
+                           'stickerKey', 'updatedAt'
                          ]);
         allow delete: if isOwner(userId) && isValidId(reminderId);
+      }
+
+      match /custom_stickers/{stickerId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(stickerId);
+        allow create: if isOwner(userId) &&
+                         isValidId(stickerId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'label', 'primaryEmoji', 'accentEmoji', 'shape',
+                           'bgStartArgb', 'bgEndArgb', 'borderArgb', 'tiltDeg',
+                           'doodleStrokes', 'source', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'label', 'primaryEmoji', 'accentEmoji', 'shape',
+                           'bgStartArgb', 'bgEndArgb', 'borderArgb', 'tiltDeg',
+                           'doodleStrokes', 'source', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidCustomSticker(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(stickerId) &&
+                         isValidCustomSticker(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'label', 'primaryEmoji', 'accentEmoji', 'shape',
+                           'bgStartArgb', 'bgEndArgb', 'borderArgb', 'tiltDeg',
+                           'doodleStrokes', 'source', 'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(stickerId);
+      }
+
+      match /calendar_stickers/{dateKey} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(dateKey);
+        allow create: if isOwner(userId) &&
+                         isValidId(dateKey) &&
+                         dateKey.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+                         incoming().keys().hasAll(['userId', 'stickerKeys', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'stickerKeys', 'createdAt', 'updatedAt']) &&
+                         isValidCalendarDaySticker(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(dateKey) &&
+                         isValidCalendarDaySticker(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['stickerKeys', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(dateKey);
       }
 
       match /settings/{settingId} {
@@ -246,7 +323,8 @@ service cloud.firestore {
                          'ownerId', 'ownerEmail', 'ownerName', 'memberUids', 'memberEmails',
                          'title', 'content', 'categoryName', 'categoryColorArgb',
                          'textColorArgb', 'backgroundColorArgb', 'fontKey',
-                         'stickers', 'widgets', 'lastEditedBy', 'createdAt', 'updatedAt'
+                         'stickers', 'widgets', 'noteThemeStyle', 'drawingStrokes',
+                         'lastEditedBy', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidSharedNote(incoming());
       allow update: if isSignedIn() &&
@@ -260,7 +338,7 @@ service cloud.firestore {
                             'memberUids', 'memberEmails', 'title', 'content',
                             'categoryName', 'categoryColorArgb', 'textColorArgb',
                             'backgroundColorArgb', 'fontKey', 'stickers', 'widgets',
-                            'lastEditedBy', 'updatedAt'
+                            'noteThemeStyle', 'drawingStrokes', 'lastEditedBy', 'updatedAt'
                           ])) ||
                          (isSharedMember(existing()) &&
                           incoming().memberUids == existing().memberUids &&
@@ -268,7 +346,8 @@ service cloud.firestore {
                           incoming().diff(existing()).affectedKeys().hasOnly([
                             'title', 'content', 'categoryName', 'categoryColorArgb',
                             'textColorArgb', 'backgroundColorArgb', 'fontKey',
-                            'stickers', 'widgets', 'lastEditedBy', 'updatedAt'
+                            'stickers', 'widgets', 'noteThemeStyle', 'drawingStrokes',
+                            'lastEditedBy', 'updatedAt'
                           ])) ||
                          (request.auth.token.email != null &&
                           request.auth.token.email_verified == true &&

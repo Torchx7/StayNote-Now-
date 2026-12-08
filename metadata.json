@@ -1,5 +1,5 @@
 {
-  "name": "StarNote",
+  "name": "StayNote",
   "description": "A customizable real-time notebook with calendar reminders, shared notes, stickers, custom widgets, fonts, color wheel, and themes including Stray Kids.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

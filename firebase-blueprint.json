@@ -17,6 +17,8 @@
         "pinned": { "type": "boolean", "description": "Whether the note is pinned" },
         "stickers": { "type": "array", "description": "Placed stickers on the note" },
         "widgets": { "type": "array", "description": "Embedded interactive widgets" },
+        "noteThemeStyle": { "type": "string", "description": "Per-note background theme style" },
+        "drawingStrokes": { "type": "array", "description": "Freehand drawing strokes on the note" },
         "linkedDate": { "type": "string", "description": "Optional YYYY-MM-DD linked calendar date" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
@@ -51,10 +53,44 @@
         "completed": { "type": "boolean", "description": "Completion flag" },
         "repeatRule": { "type": "string", "enum": ["NONE", "DAILY", "WEEKLY"], "description": "Repeat cadence" },
         "linkedNoteId": { "type": "string", "description": "Optional linked note ID" },
+        "stickerKey": { "type": "string", "description": "Optional sticker key for the reminder" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
       },
       "required": ["userId", "title", "description", "dateKey", "timeMinutes", "colorArgb", "completed", "repeatRule", "linkedNoteId", "createdAt", "updatedAt"]
+    },
+    "CustomSticker": {
+      "title": "CustomSticker",
+      "description": "A user-created DIY or Google AI emoji sticker reusable across notes and calendar.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase UID" },
+        "label": { "type": "string", "description": "Short sticker label" },
+        "primaryEmoji": { "type": "string", "description": "Primary emoji glyph" },
+        "accentEmoji": { "type": "string", "description": "Optional mini accent emoji" },
+        "shape": { "type": "string", "enum": ["CIRCLE", "SQUIRCLE", "PILL", "STAR", "HEART"], "description": "Sticker outline shape" },
+        "bgStartArgb": { "type": "integer", "description": "Gradient start color" },
+        "bgEndArgb": { "type": "integer", "description": "Gradient end color" },
+        "borderArgb": { "type": "integer", "description": "Die-cut outline color" },
+        "tiltDeg": { "type": "number", "description": "Rotation angle in degrees" },
+        "doodleStrokes": { "type": "array", "description": "Optional DIY doodle overlay strokes" },
+        "source": { "type": "string", "enum": ["DIY", "GOOGLE_AI"], "description": "Sticker creation method" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "label", "primaryEmoji", "accentEmoji", "shape", "bgStartArgb", "bgEndArgb", "borderArgb", "tiltDeg", "doodleStrokes", "source", "createdAt", "updatedAt"]
+    },
+    "CalendarDaySticker": {
+      "title": "CalendarDaySticker",
+      "description": "Stickers pinned to a specific calendar YYYY-MM-DD date.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase UID" },
+        "stickerKeys": { "type": "array", "description": "Up to 3 sticker keys pinned to this date" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "stickerKeys", "createdAt", "updatedAt"]
     },
     "AppearanceSettings": {
       "title": "AppearanceSettings",
@@ -95,6 +131,8 @@
         "fontKey": { "type": "string", "description": "Font key" },
         "stickers": { "type": "array", "description": "Placed stickers" },
         "widgets": { "type": "array", "description": "Embedded widgets" },
+        "noteThemeStyle": { "type": "string", "description": "Per-note background theme style" },
+        "drawingStrokes": { "type": "array", "description": "Freehand drawing strokes on the note" },
         "lastEditedBy": { "type": "string", "description": "Display name of last editor" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
@@ -114,6 +152,14 @@
     "/users/{userId}/reminders/{reminderId}": {
       "schema": { "$ref": "#/entities/Reminder" },
       "description": "User's calendar reminders"
+    },
+    "/users/{userId}/custom_stickers/{stickerId}": {
+      "schema": { "$ref": "#/entities/CustomSticker" },
+      "description": "User's DIY and Google AI created stickers"
+    },
+    "/users/{userId}/calendar_stickers/{dateKey}": {
+      "schema": { "$ref": "#/entities/CalendarDaySticker" },
+      "description": "Stickers pinned to calendar dates"
     },
     "/users/{userId}/settings/{settingId}": {
       "schema": { "$ref": "#/entities/AppearanceSettings" },

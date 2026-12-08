@@ -34,6 +34,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,11 +55,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.ai.configureAppCheck
 import com.example.data.StarNoteRepository
 import com.example.model.NoteItem
 import com.example.model.UiState
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.signOutUser
+import com.example.ui.components.LocalCustomStickers
 import com.example.ui.screens.CalendarScreen
 import com.example.ui.screens.CustomizeScreen
 import com.example.ui.screens.EditorTarget
@@ -89,6 +92,7 @@ private enum class MainTab(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
             StarNoteRoot()
@@ -118,7 +122,7 @@ fun StarNoteRoot() {
     } else {
         val uid = user.uid
         val email = user.email ?: ""
-        val displayName = user.displayName ?: email.substringBefore("@").ifBlank { "StarNote User" }
+        val displayName = user.displayName ?: email.substringBefore("@").ifBlank { "StayNote User" }
         key(uid) {
             StarNoteAuthenticatedApp(
                 currentUserId = uid,
@@ -162,7 +166,12 @@ private fun StarNoteAuthenticatedApp(
     val categoriesState by viewModel.categoriesState.collectAsStateWithLifecycle()
     val remindersState by viewModel.remindersState.collectAsStateWithLifecycle()
     val sharedNotesState by viewModel.sharedNotesState.collectAsStateWithLifecycle()
+    val customStickersState by viewModel.customStickersState.collectAsStateWithLifecycle()
+    val calendarStickersState by viewModel.calendarStickersState.collectAsStateWithLifecycle()
+    val aiStickerState by viewModel.aiStickerState.collectAsStateWithLifecycle()
     val appearance by viewModel.appearance.collectAsStateWithLifecycle()
+
+    val customStickers = (customStickersState as? UiState.Success)?.data ?: emptyList()
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) {
@@ -174,44 +183,53 @@ private fun StarNoteAuthenticatedApp(
     var currentTab by remember { mutableStateOf(MainTab.NOTES) }
     var activeEditor by remember { mutableStateOf<EditorTarget?>(null) }
 
-    StarNoteTheme(appearance = appearance) {
-        val palette = LocalStarNotePalette.current
+    CompositionLocalProvider(LocalCustomStickers provides customStickers) {
+        StarNoteTheme(appearance = appearance) {
+            val palette = LocalStarNotePalette.current
 
-        StarNoteBackgroundBox {
-            val editorTarget = activeEditor
-            if (editorTarget != null) {
-                val categories = (categoriesState as? UiState.Success)?.data ?: emptyList()
-                Scaffold(
-                    containerColor = Color.Transparent,
-                    contentWindowInsets = WindowInsets.safeDrawing,
-                    snackbarHost = { SnackbarHost(snackbarHostState) }
-                ) { innerPadding ->
-                    Box(modifier = Modifier.padding(innerPadding)) {
-                        NoteEditorScreen(
-                            target = editorTarget,
-                            categories = categories,
-                            onBack = { activeEditor = null },
-                            onSavePersonal = { note -> viewModel.saveNote(note) },
-                            onSaveShared = { shared -> viewModel.saveSharedNote(shared) },
-                            onSharePersonalAsCollab = { note, email ->
-                                viewModel.sharePersonalNote(note, email) {
-                                    activeEditor = null
-                                    currentTab = MainTab.SHARED
+            StarNoteBackgroundBox {
+                val editorTarget = activeEditor
+                if (editorTarget != null) {
+                    val categories = (categoriesState as? UiState.Success)?.data ?: emptyList()
+                    Scaffold(
+                        containerColor = Color.Transparent,
+                        contentWindowInsets = WindowInsets.safeDrawing,
+                        snackbarHost = { SnackbarHost(snackbarHostState) }
+                    ) { innerPadding ->
+                        Box(modifier = Modifier.padding(innerPadding)) {
+                            NoteEditorScreen(
+                                target = editorTarget,
+                                categories = categories,
+                                customStickers = customStickers,
+                                aiStickerState = aiStickerState,
+                                onGenerateAiSticker = { prompt -> viewModel.generateAiSticker(prompt) },
+                                onClearAiState = { viewModel.clearAiStickerState() },
+                                onSaveCustomSticker = { sticker, onSaved ->
+                                    viewModel.saveCustomSticker(sticker, onSaved)
+                                },
+                                onDeleteCustomSticker = { id -> viewModel.deleteCustomSticker(id) },
+                                onBack = { activeEditor = null },
+                                onSavePersonal = { note -> viewModel.saveNote(note) },
+                                onSaveShared = { shared -> viewModel.saveSharedNote(shared) },
+                                onSharePersonalAsCollab = { note, email ->
+                                    viewModel.sharePersonalNote(note, email) {
+                                        activeEditor = null
+                                        currentTab = MainTab.SHARED
+                                    }
+                                },
+                                onInviteCollaborator = { shared, email ->
+                                    viewModel.inviteCollaborator(shared, email)
+                                },
+                                onDeletePersonal = { id ->
+                                    viewModel.deleteNote(id) { activeEditor = null }
+                                },
+                                onDeleteShared = { id ->
+                                    viewModel.deleteSharedNote(id) { activeEditor = null }
                                 }
-                            },
-                            onInviteCollaborator = { shared, email ->
-                                viewModel.inviteCollaborator(shared, email)
-                            },
-                            onDeletePersonal = { id ->
-                                viewModel.deleteNote(id) { activeEditor = null }
-                            },
-                            onDeleteShared = { id ->
-                                viewModel.deleteSharedNote(id) { activeEditor = null }
-                            }
-                        )
+                            )
+                        }
                     }
-                }
-            } else {
+                } else {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val useNavRail = maxWidth >= 600.dp
 
@@ -307,9 +325,21 @@ private fun StarNoteAuthenticatedApp(
                                     MainTab.CALENDAR -> CalendarScreen(
                                         remindersState = remindersState,
                                         notesState = notesState,
+                                        calendarStickersState = calendarStickersState,
+                                        customStickers = customStickers,
+                                        aiStickerState = aiStickerState,
                                         onSaveReminder = { rem, onSaved -> viewModel.saveReminder(rem, onSaved) },
                                         onToggleReminder = { rem -> viewModel.toggleReminderCompleted(rem) },
                                         onDeleteReminder = { id -> viewModel.deleteReminder(id) },
+                                        onSaveCalendarDayStickers = { dateKey, keys ->
+                                            viewModel.saveCalendarDayStickers(dateKey, keys)
+                                        },
+                                        onGenerateAiSticker = { prompt -> viewModel.generateAiSticker(prompt) },
+                                        onClearAiState = { viewModel.clearAiStickerState() },
+                                        onSaveCustomSticker = { sticker, onSaved ->
+                                            viewModel.saveCustomSticker(sticker, onSaved)
+                                        },
+                                        onDeleteCustomSticker = { id -> viewModel.deleteCustomSticker(id) },
                                         onOpenNote = { note -> activeEditor = EditorTarget.Personal(note) }
                                     )
                                     MainTab.SHARED -> SharedNotesScreen(
@@ -349,5 +379,6 @@ private fun StarNoteAuthenticatedApp(
                 }
             }
         }
+    }
     }
 }

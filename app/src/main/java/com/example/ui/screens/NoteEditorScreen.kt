@@ -25,6 +25,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AddReaction
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
@@ -64,7 +66,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.CategoryItem
+import com.example.model.CustomStickerItem
 import com.example.model.DateUtils
+import com.example.model.NoteBackgroundStyle
 import com.example.model.NoteItem
 import com.example.model.NoteWidget
 import com.example.model.SharedNoteItem
@@ -73,13 +77,19 @@ import com.example.model.WidgetType
 import com.example.notifications.ReminderScheduler
 import com.example.ui.components.AddWidgetDialog
 import com.example.ui.components.ColorWheelDialog
+import com.example.ui.components.CustomStickerStudioDialog
 import com.example.ui.components.DraggableStickerCanvas
+import com.example.ui.components.NoteDrawingPad
+import com.example.ui.components.NotePaperBackground
+import com.example.ui.components.NoteThemeCustomizerDialog
 import com.example.ui.components.NoteWidgetCard
 import com.example.ui.components.StickerPickerDialog
+import com.example.ui.components.StudioMode
 import com.example.ui.theme.AppFontOption
 import com.example.ui.theme.LocalStarNotePalette
 import com.example.ui.theme.isDark
 import com.example.ui.theme.toComposeColor
+import com.example.viewmodel.AiStickerUiState
 import java.util.UUID
 
 sealed interface EditorTarget {
@@ -96,6 +106,12 @@ private enum class ColorTarget {
 fun NoteEditorScreen(
     target: EditorTarget,
     categories: List<CategoryItem>,
+    customStickers: List<CustomStickerItem>,
+    aiStickerState: AiStickerUiState,
+    onGenerateAiSticker: (String) -> Unit,
+    onClearAiState: () -> Unit,
+    onSaveCustomSticker: (CustomStickerItem, (CustomStickerItem) -> Unit) -> Unit,
+    onDeleteCustomSticker: (String) -> Unit,
     onBack: () -> Unit,
     onSavePersonal: (NoteItem) -> Unit,
     onSaveShared: (SharedNoteItem) -> Unit,
@@ -191,6 +207,22 @@ fun NoteEditorScreen(
             }
         )
     }
+    var noteThemeStyle by remember(target) {
+        mutableStateOf(
+            when (target) {
+                is EditorTarget.Personal -> target.note.noteThemeStyle
+                is EditorTarget.Shared -> target.note.noteThemeStyle
+            }
+        )
+    }
+    var drawingStrokes by remember(target) {
+        mutableStateOf(
+            when (target) {
+                is EditorTarget.Personal -> target.note.drawingStrokes
+                is EditorTarget.Shared -> target.note.drawingStrokes
+            }
+        )
+    }
     var linkedDate by remember(target) {
         mutableStateOf(if (target is EditorTarget.Personal) target.note.linkedDate else "")
     }
@@ -201,6 +233,9 @@ fun NoteEditorScreen(
     var showWidgetDialog by remember { mutableStateOf(false) }
     var showCollabDialog by remember { mutableStateOf(false) }
     var showDateDialog by remember { mutableStateOf(false) }
+    var showNoteThemeDialog by remember { mutableStateOf(false) }
+    var studioModeToOpen by remember { mutableStateOf<StudioMode?>(null) }
+    var isDrawingActive by remember { mutableStateOf(false) }
     var activeColorTarget by remember { mutableStateOf<ColorTarget?>(null) }
     var editingWidgetColorId by remember { mutableStateOf<String?>(null) }
 
@@ -220,6 +255,8 @@ fun NoteEditorScreen(
                         pinned = pinned,
                         stickers = stickers,
                         widgets = widgets,
+                        noteThemeStyle = noteThemeStyle,
+                        drawingStrokes = drawingStrokes,
                         linkedDate = linkedDate
                     )
                 )
@@ -235,7 +272,9 @@ fun NoteEditorScreen(
                         backgroundColorArgb = backgroundColorArgb,
                         fontKey = fontKey,
                         stickers = stickers,
-                        widgets = widgets
+                        widgets = widgets,
+                        noteThemeStyle = noteThemeStyle,
+                        drawingStrokes = drawingStrokes
                     )
                 )
             }
@@ -348,6 +387,20 @@ fun NoteEditorScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ToolChip(
+                    icon = Icons.Rounded.Brush,
+                    label = if (isDrawingActive) "Drawing" else "Draw",
+                    tint = if (isDrawingActive) Color(0xFFFB7185) else palette.primary,
+                    onClick = { isDrawingActive = !isDrawingActive },
+                    tag = "toolbar_draw_button"
+                )
+                ToolChip(
+                    icon = Icons.Rounded.AutoAwesome,
+                    label = NoteBackgroundStyle.fromRaw(noteThemeStyle).label,
+                    tint = palette.primary,
+                    onClick = { showNoteThemeDialog = true },
+                    tag = "toolbar_note_theme_button"
+                )
+                ToolChip(
                     icon = Icons.Rounded.TextFields,
                     label = AppFontOption.fromKey(fontKey).displayName,
                     tint = palette.primary,
@@ -403,10 +456,12 @@ fun NoteEditorScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Main Styled Notebook Sheet
-        Surface(
+        // Main Styled Notebook Sheet with per-note Background Theme
+        NotePaperBackground(
+            styleKey = noteThemeStyle,
+            backgroundColor = noteBgColor,
+            accentColor = catColor,
             shape = RoundedCornerShape(24.dp),
-            color = noteBgColor,
             modifier = Modifier
                 .fillMaxSize()
                 .border(1.5.dp, catColor.copy(alpha = 0.45f), RoundedCornerShape(24.dp))
@@ -414,7 +469,7 @@ fun NoteEditorScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(rememberScrollState(), enabled = !isDrawingActive)
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -531,6 +586,14 @@ fun NoteEditorScreen(
                         .testTag("editor_content_input")
                 )
 
+                NoteDrawingPad(
+                    strokes = drawingStrokes,
+                    isDrawingActive = isDrawingActive,
+                    defaultBrushColorArgb = categoryColorArgb,
+                    onStrokesChanged = { drawingStrokes = it },
+                    onRequestCloseDrawing = { isDrawingActive = false }
+                )
+
                 if (widgets.isNotEmpty()) {
                     Text(
                         text = "Embedded Widgets",
@@ -559,6 +622,20 @@ fun NoteEditorScreen(
     }
 
     // --- DIALOGS ---
+    if (showNoteThemeDialog) {
+        NoteThemeCustomizerDialog(
+            currentStyleKey = noteThemeStyle,
+            currentBgArgb = backgroundColorArgb,
+            currentTextArgb = textColorArgb,
+            accentColorArgb = categoryColorArgb,
+            onDismiss = { showNoteThemeDialog = false },
+            onApply = { newStyle, newBg, newText ->
+                noteThemeStyle = newStyle
+                backgroundColorArgb = newBg
+                textColorArgb = newText
+            }
+        )
+    }
     activeColorTarget?.let { cTarget ->
         val initial = when (cTarget) {
             ColorTarget.TEXT -> textColorArgb
@@ -681,17 +758,44 @@ fun NoteEditorScreen(
 
     if (showStickerDialog) {
         StickerPickerDialog(
+            title = "Add Note Sticker",
+            customStickers = customStickers,
             onDismiss = { showStickerDialog = false },
-            onSelectSticker = { spec ->
+            onSelectStickerKey = { selectedKey ->
                 val count = stickers.size
                 stickers = (stickers + StickerPlacement(
                     id = UUID.randomUUID().toString().take(8),
-                    stickerKey = spec.key,
+                    stickerKey = selectedKey,
                     x = ((count * 0.22) % 0.85),
                     y = if (count % 2 == 0) 0.12 else 0.45,
                     scale = 1.0
                 )).take(30)
-            }
+            },
+            onOpenDiyCreator = { studioModeToOpen = StudioMode.DIY },
+            onOpenAiCreator = { studioModeToOpen = StudioMode.GOOGLE_AI },
+            onDeleteCustomSticker = onDeleteCustomSticker
+        )
+    }
+
+    studioModeToOpen?.let { initialStudioMode ->
+        CustomStickerStudioDialog(
+            initialMode = initialStudioMode,
+            aiStickerState = aiStickerState,
+            onGenerateAiSticker = onGenerateAiSticker,
+            onClearAiState = onClearAiState,
+            onSaveAndSelectSticker = { newCustom ->
+                onSaveCustomSticker(newCustom) { saved ->
+                    val count = stickers.size
+                    stickers = (stickers + StickerPlacement(
+                        id = UUID.randomUUID().toString().take(8),
+                        stickerKey = saved.toPortableKey(),
+                        x = ((count * 0.22) % 0.85),
+                        y = if (count % 2 == 0) 0.12 else 0.45,
+                        scale = 1.0
+                    )).take(30)
+                }
+            },
+            onDismiss = { studioModeToOpen = null }
         )
     }
 
@@ -736,7 +840,7 @@ fun NoteEditorScreen(
                     )
                     TextButton(onClick = {
                         val intent = ReminderScheduler.buildSystemCalendarIntent(
-                            title = title.ifBlank { "StarNote Event" },
+                            title = title.ifBlank { "StayNote Event" },
                             description = content.take(300),
                             dateKey = dateInput.take(10),
                             timeMinutes = 540L
@@ -787,7 +891,7 @@ fun NoteEditorScreen(
                         onClick = {
                             val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
-                                putExtra(Intent.EXTRA_SUBJECT, title.ifBlank { "StarNote" })
+                                putExtra(Intent.EXTRA_SUBJECT, title.ifBlank { "StayNote" })
                                 putExtra(Intent.EXTRA_TEXT, "$title\n\n$content")
                             }
                             context.startActivity(Intent.createChooser(sendIntent, "Share Note"))
@@ -815,6 +919,8 @@ fun NoteEditorScreen(
                                     pinned = pinned,
                                     stickers = stickers,
                                     widgets = widgets,
+                                    noteThemeStyle = noteThemeStyle,
+                                    drawingStrokes = drawingStrokes,
                                     linkedDate = linkedDate
                                 )
                                 onSharePersonalAsCollab(updated, clean)

@@ -48,6 +48,40 @@ data class NoteWidget(
     )
 }
 
+@Keep
+@IgnoreExtraProperties
+data class DrawingStroke(
+    val colorArgb: Long = 0xFF1E293BL,
+    val strokeWidth: Double = 6.0,
+    val alpha: Double = 1.0,
+    val points: String = ""
+) {
+    fun toMap(): Map<String, Any> = mapOf(
+        "colorArgb" to colorArgb,
+        "strokeWidth" to strokeWidth,
+        "alpha" to alpha,
+        "points" to points
+    )
+}
+
+enum class NoteBackgroundStyle(
+    val key: String,
+    val label: String,
+    val subtitle: String
+) {
+    SOLID("SOLID", "Classic Paper", "Clean solid custom color"),
+    LINED("LINED", "Lined Notebook", "Ruled lines for handwriting & notes"),
+    DOT_GRID("DOT_GRID", "Dot Grid", "Bullet-journal dotted canvas"),
+    GRID("GRID", "Graph Grid", "Crisp square grid paper"),
+    GRADIENT("GRADIENT", "Pastel Glow", "Soft blended gradient wash"),
+    STRAY_KIDS("STRAY_KIDS", "Stray Kids", "Photo paper with soft readability tint");
+
+    companion object {
+        fun fromRaw(raw: String): NoteBackgroundStyle =
+            entries.firstOrNull { it.key == raw } ?: SOLID
+    }
+}
+
 enum class WidgetType(val label: String, val subtitle: String) {
     CHECKLIST("Checklist", "Interactive to-do tasks"),
     COUNTDOWN("Countdown", "Track days to an event"),
@@ -88,6 +122,8 @@ data class NoteItem(
     val pinned: Boolean = false,
     val stickers: List<StickerPlacement> = emptyList(),
     val widgets: List<NoteWidget> = emptyList(),
+    val noteThemeStyle: String = NoteBackgroundStyle.SOLID.key,
+    val drawingStrokes: List<DrawingStroke> = emptyList(),
     val linkedDate: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -111,6 +147,8 @@ data class SharedNoteItem(
     val fontKey: String = "plus_jakarta",
     val stickers: List<StickerPlacement> = emptyList(),
     val widgets: List<NoteWidget> = emptyList(),
+    val noteThemeStyle: String = NoteBackgroundStyle.SOLID.key,
+    val drawingStrokes: List<DrawingStroke> = emptyList(),
     val lastEditedBy: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -128,6 +166,94 @@ data class CategoryItem(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+enum class StickerShape(val label: String) {
+    CIRCLE("Circle"),
+    SQUIRCLE("Badge"),
+    PILL("Pill"),
+    STAR("Starburst"),
+    HEART("Heart");
+
+    companion object {
+        fun fromRaw(raw: String): StickerShape =
+            entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) } ?: SQUIRCLE
+    }
+}
+
+enum class StickerSource(val label: String) {
+    DIY("DIY Maker"),
+    GOOGLE_AI("Google AI");
+
+    companion object {
+        fun fromRaw(raw: String): StickerSource =
+            entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) } ?: DIY
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class CustomStickerItem(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val label: String = "My Sticker",
+    val primaryEmoji: String = "✨",
+    val accentEmoji: String = "",
+    val shape: String = StickerShape.SQUIRCLE.name,
+    val bgStartArgb: Long = 0xFF38BDF8L,
+    val bgEndArgb: Long = 0xFF818CF8L,
+    val borderArgb: Long = 0xFFFFFFFFL,
+    val tiltDeg: Double = -4.0,
+    val doodleStrokes: List<DrawingStroke> = emptyList(),
+    val source: String = StickerSource.DIY.name,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toPortableKey(): String {
+        val cleanLabel = label.replace("|", " ").trim().ifBlank { "Custom" }.take(24)
+        val cleanPrimary = primaryEmoji.replace("|", "").ifBlank { "✨" }.take(8)
+        val cleanAccent = accentEmoji.replace("|", "").take(8)
+        val startHex = (bgStartArgb and 0xFFFFFFFFL).toString(16).padStart(8, '0')
+        val endHex = (bgEndArgb and 0xFFFFFFFFL).toString(16).padStart(8, '0')
+        val borderHex = (borderArgb and 0xFFFFFFFFL).toString(16).padStart(8, '0')
+        val cleanId = id.replace("|", "").take(48)
+        return "custom|$cleanPrimary|$cleanAccent|$shape|$startHex|$endHex|$borderHex|${tiltDeg.toInt()}|$cleanLabel|$cleanId"
+    }
+
+    companion object {
+        fun fromPortableKey(rawKey: String): CustomStickerItem? {
+            if (!rawKey.startsWith("custom|")) return null
+            val parts = rawKey.split("|")
+            if (parts.size < 9) return null
+            val startArgb = parts[4].toLongOrNull(16) ?: 0xFF38BDF8L
+            val endArgb = parts[5].toLongOrNull(16) ?: 0xFF818CF8L
+            val borderArgb = parts[6].toLongOrNull(16) ?: 0xFFFFFFFFL
+            val tilt = parts[7].toDoubleOrNull() ?: 0.0
+            val label = parts[8].ifBlank { "Custom" }
+            val id = parts.getOrNull(9).orEmpty()
+            return CustomStickerItem(
+                id = id,
+                label = label,
+                primaryEmoji = parts[1].ifBlank { "✨" },
+                accentEmoji = parts[2],
+                shape = StickerShape.fromRaw(parts[3]).name,
+                bgStartArgb = startArgb,
+                bgEndArgb = endArgb,
+                borderArgb = borderArgb,
+                tiltDeg = tilt
+            )
+        }
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class CalendarDaySticker(
+    @DocumentId val dateKey: String = "",
+    val userId: String = "",
+    val stickerKeys: List<String> = emptyList(),
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
 @Keep
 @IgnoreExtraProperties
 data class ReminderItem(
@@ -141,6 +267,7 @@ data class ReminderItem(
     val completed: Boolean = false,
     val repeatRule: String = RepeatRule.NONE.name,
     val linkedNoteId: String = "",
+    val stickerKey: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
