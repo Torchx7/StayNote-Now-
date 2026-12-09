@@ -37,6 +37,12 @@ If you want to save a copy of the whole project (for example, to open in Android
 2. Click **Download ZIP**.
 3. Unzip the folder on your computer to view or open the project.
 
+### Getting Future Updates Automatically
+
+Even though StayNote isn't on the Google Play Store, it checks this GitHub repository's **Releases** page for newer versions:
+- When a new release is posted on GitHub, an **Update** banner appears on your **Notes** screen—or you can check anytime under **Studio -> App Updates (GitHub)**.
+- Tap **Update** to download the new version right inside StayNote (no browser needed). The first time you update in-app, Android will ask once to turn **ON** **"Allow from this source"**, then immediately pop up the **Update** screen (all your notes, themes, calendar reminders, and stickers stay safely synced in your Google account).
+
 ---
 
 ## Features

@@ -50,7 +50,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -71,11 +74,18 @@ import com.example.ui.screens.SharedNotesScreen
 import com.example.ui.theme.LocalStarNotePalette
 import com.example.ui.theme.StarNoteBackgroundBox
 import com.example.ui.theme.StarNoteTheme
+import com.example.update.ApkDownloadState
+import com.example.update.AppUpdateChecker
+import com.example.update.AppUpdatePreferences
+import com.example.update.AppUpdateStatus
+import com.example.update.GitHubReleaseInfo
 import com.example.viewmodel.StarNoteViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 private enum class MainTab(
     val label: String,
@@ -177,6 +187,116 @@ private fun StarNoteAuthenticatedApp(
     LaunchedEffect(viewModel) {
         viewModel.feedback.collect { message ->
             snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    val updatePrefs = remember(context) { AppUpdatePreferences(context) }
+    var configuredRepoSlug by remember { mutableStateOf(updatePrefs.getConfiguredRepoSlug()) }
+    var autoUpdateCheckEnabled by remember { mutableStateOf(updatePrefs.isAutoCheckEnabled()) }
+    var dismissedUpdateTag by remember { mutableStateOf(updatePrefs.getDismissedTag()) }
+    var updateStatus by remember { mutableStateOf<AppUpdateStatus>(AppUpdateStatus.Idle) }
+    var downloadState by remember { mutableStateOf<ApkDownloadState>(ApkDownloadState.Idle) }
+
+    fun installApkOrRequestPermission(versionLabel: String, apkFilePath: String) {
+        if (AppUpdateChecker.canInstallPackages(context)) {
+            downloadState = ApkDownloadState.ReadyToInstall(versionLabel, apkFilePath)
+            if (!AppUpdateChecker.installDownloadedApk(context, apkFilePath)) {
+                downloadState = ApkDownloadState.Error("Could not open Android installer for this APK.")
+            }
+        } else {
+            downloadState = ApkDownloadState.NeedsInstallPermission(versionLabel, apkFilePath)
+            if (!AppUpdateChecker.openUnknownSourcesSettings(context)) {
+                scope.launch {
+                    snackbarHostState.showSnackbar("Open Android Settings -> Allow StayNote to install unknown apps.")
+                }
+            }
+        }
+    }
+
+    fun startInAppUpdate(release: GitHubReleaseInfo) {
+        if (!release.isDirectApk) {
+            if (!AppUpdateChecker.openUpdateDownload(context, release)) {
+                scope.launch {
+                    snackbarHostState.showSnackbar("Unable to open release page.")
+                }
+            }
+            return
+        }
+        if (downloadState is ApkDownloadState.Downloading) return
+        scope.launch {
+            downloadState = ApkDownloadState.Downloading(
+                versionLabel = release.versionLabel,
+                downloadedBytes = 0L,
+                totalBytes = release.apkSizeBytes
+            )
+            AppUpdateChecker.downloadUpdateApk(
+                context = context,
+                release = release,
+                onProgress = { downloaded, total ->
+                    scope.launch(Dispatchers.Main.immediate) {
+                        if (downloadState is ApkDownloadState.Downloading) {
+                            downloadState = ApkDownloadState.Downloading(
+                                versionLabel = release.versionLabel,
+                                downloadedBytes = downloaded,
+                                totalBytes = total
+                            )
+                        }
+                    }
+                }
+            ).onSuccess { file ->
+                installApkOrRequestPermission(release.versionLabel, file.absolutePath)
+            }.onFailure { error ->
+                downloadState = ApkDownloadState.Error(
+                    error.localizedMessage ?: "Download failed. Check your connection and retry."
+                )
+            }
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val pending = downloadState as? ApkDownloadState.NeedsInstallPermission
+                if (pending != null && AppUpdateChecker.canInstallPackages(context)) {
+                    downloadState = ApkDownloadState.ReadyToInstall(pending.versionLabel, pending.apkFilePath)
+                    AppUpdateChecker.installDownloadedApk(context, pending.apkFilePath)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    fun triggerUpdateCheck(isManual: Boolean) {
+        val slug = AppUpdateChecker.parseGitHubRepoSlug(configuredRepoSlug)
+        if (slug == null) {
+            if (isManual) {
+                updateStatus = AppUpdateStatus.NeedsRepoConfig(BuildConfig.VERSION_NAME)
+            }
+            return
+        }
+        scope.launch {
+            if (isManual) {
+                updateStatus = AppUpdateStatus.Checking
+            }
+            val result = AppUpdateChecker.checkLatestRelease(slug)
+            if (result !is AppUpdateStatus.Error) {
+                updatePrefs.setLastCheckedMillis(System.currentTimeMillis())
+            }
+            if (isManual || result is AppUpdateStatus.UpdateAvailable) {
+                updateStatus = result
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        val elapsed = System.currentTimeMillis() - updatePrefs.getLastCheckedMillis()
+        if (autoUpdateCheckEnabled &&
+            configuredRepoSlug.isNotBlank() &&
+            elapsed >= AppUpdateChecker.AUTO_CHECK_INTERVAL_MILLIS
+        ) {
+            triggerUpdateCheck(isManual = false)
         }
     }
 
@@ -320,7 +440,22 @@ private fun StarNoteAuthenticatedApp(
                                         },
                                         onOpenNote = { note -> activeEditor = EditorTarget.Personal(note) },
                                         onTogglePin = { note -> viewModel.toggleNotePinned(note) },
-                                        onManageCategories = { currentTab = MainTab.THEMES }
+                                        onManageCategories = { currentTab = MainTab.THEMES },
+                                        updateStatus = updateStatus,
+                                        downloadState = downloadState,
+                                        dismissedUpdateTag = dismissedUpdateTag,
+                                        onDownloadUpdate = { release -> startInAppUpdate(release) },
+                                        onInstallReadyApk = { path ->
+                                            val label = (downloadState as? ApkDownloadState.ReadyToInstall)?.versionLabel ?: ""
+                                            installApkOrRequestPermission(label, path)
+                                        },
+                                        onOpenInstallPermission = {
+                                            AppUpdateChecker.openUnknownSourcesSettings(context)
+                                        },
+                                        onDismissUpdate = { tag ->
+                                            dismissedUpdateTag = tag
+                                            updatePrefs.setDismissedTag(tag)
+                                        }
                                     )
                                     MainTab.CALENDAR -> CalendarScreen(
                                         remindersState = remindersState,
@@ -370,6 +505,35 @@ private fun StarNoteAuthenticatedApp(
                                                 credentialManager = credentialManager,
                                                 scope = scope
                                             )
+                                        },
+                                        configuredRepoSlug = configuredRepoSlug,
+                                        autoUpdateCheckEnabled = autoUpdateCheckEnabled,
+                                        updateStatus = updateStatus,
+                                        downloadState = downloadState,
+                                        onSaveRepoSlug = { raw ->
+                                            val parsed = AppUpdateChecker.parseGitHubRepoSlug(raw)
+                                            if (parsed == null) {
+                                                updateStatus = AppUpdateStatus.Error(
+                                                    "Enter a valid GitHub repo like owner/repo or https://github.com/owner/repo"
+                                                )
+                                            } else {
+                                                configuredRepoSlug = parsed
+                                                updatePrefs.setConfiguredRepoSlug(parsed)
+                                                triggerUpdateCheck(isManual = true)
+                                            }
+                                        },
+                                        onToggleAutoUpdateCheck = { enabled ->
+                                            autoUpdateCheckEnabled = enabled
+                                            updatePrefs.setAutoCheckEnabled(enabled)
+                                        },
+                                        onCheckForUpdates = { triggerUpdateCheck(isManual = true) },
+                                        onDownloadUpdate = { release -> startInAppUpdate(release) },
+                                        onInstallReadyApk = { path ->
+                                            val label = (downloadState as? ApkDownloadState.ReadyToInstall)?.versionLabel ?: ""
+                                            installApkOrRequestPermission(label, path)
+                                        },
+                                        onOpenInstallPermission = {
+                                            AppUpdateChecker.openUnknownSourcesSettings(context)
                                         }
                                     )
                                 }

@@ -63,11 +63,15 @@ import com.example.model.CategoryItem
 import com.example.model.ThemePreset
 import com.example.model.ThemePresets
 import com.example.model.UiState
+import com.example.ui.components.AppUpdatesCard
 import com.example.ui.components.ColorWheelDialog
 import com.example.ui.theme.AppFontOption
 import com.example.ui.theme.LocalStarNotePalette
 import com.example.ui.theme.isDark
 import com.example.ui.theme.toComposeColor
+import com.example.update.ApkDownloadState
+import com.example.update.AppUpdateStatus
+import com.example.update.GitHubReleaseInfo
 
 private enum class ThemeColorSlot(val title: String) {
     PRIMARY("Primary Accent Color"),
@@ -87,6 +91,16 @@ fun CustomizeScreen(
     onSaveCategory: (CategoryItem) -> Unit,
     onDeleteCategory: (String) -> Unit,
     onSignOut: () -> Unit,
+    configuredRepoSlug: String = "",
+    autoUpdateCheckEnabled: Boolean = true,
+    updateStatus: AppUpdateStatus = AppUpdateStatus.Idle,
+    downloadState: ApkDownloadState = ApkDownloadState.Idle,
+    onSaveRepoSlug: (String) -> Unit = {},
+    onToggleAutoUpdateCheck: (Boolean) -> Unit = {},
+    onCheckForUpdates: () -> Unit = {},
+    onDownloadUpdate: (GitHubReleaseInfo) -> Unit = {},
+    onInstallReadyApk: (String) -> Unit = {},
+    onOpenInstallPermission: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalStarNotePalette.current
@@ -481,7 +495,23 @@ fun CustomizeScreen(
             }
         }
 
-        // --- 5. ACCOUNT & SIGN OUT ---
+        // --- 5. APP UPDATES (GITHUB RELEASES) ---
+        item {
+            AppUpdatesCard(
+                configuredRepoSlug = configuredRepoSlug,
+                autoCheckEnabled = autoUpdateCheckEnabled,
+                updateStatus = updateStatus,
+                downloadState = downloadState,
+                onSaveRepoInput = onSaveRepoSlug,
+                onToggleAutoCheck = onToggleAutoUpdateCheck,
+                onCheckNow = onCheckForUpdates,
+                onDownloadUpdate = onDownloadUpdate,
+                onInstallReadyApk = onInstallReadyApk,
+                onOpenInstallPermission = onOpenInstallPermission
+            )
+        }
+
+        // --- 6. ACCOUNT & SIGN OUT ---
         item {
             Surface(
                 shape = RoundedCornerShape(22.dp),

@@ -8,6 +8,7 @@ import com.example.model.StickerShape
 import com.example.model.StickerSource
 import com.example.model.ThemePresets
 import com.example.ui.components.StickerCatalog
+import com.example.update.AppUpdateChecker
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -69,5 +70,23 @@ class ExampleUnitTest {
         assertNotNull(ThemePresets.byId("stray_kids"))
         assertTrue(StickerCatalog.googleArt.size == 4)
         assertTrue(StickerCatalog.googleEmojis.size >= 20)
+    }
+
+    @Test
+    fun `github repo slug parser handles urls and slugs`() {
+        assertEquals("Torchx7/StayNote", AppUpdateChecker.parseGitHubRepoSlug("Torchx7/StayNote"))
+        assertEquals("Torchx7/StayNote", AppUpdateChecker.parseGitHubRepoSlug("https://github.com/Torchx7/StayNote"))
+        assertEquals("Torchx7/StayNote", AppUpdateChecker.parseGitHubRepoSlug("https://github.com/Torchx7/StayNote/releases/latest"))
+        assertEquals("Torchx7/StayNote", AppUpdateChecker.parseGitHubRepoSlug("github.com/Torchx7/StayNote.git"))
+        assertNull(AppUpdateChecker.parseGitHubRepoSlug("not-a-repo"))
+        assertNull(AppUpdateChecker.parseGitHubRepoSlug(""))
+    }
+
+    @Test
+    fun `version comparator detects newer github releases`() {
+        assertTrue(AppUpdateChecker.compareVersions("1.0.0", "v1.0.5") < 0)
+        assertTrue(AppUpdateChecker.compareVersions("1.0", "v1.0.1") < 0)
+        assertEquals(0, AppUpdateChecker.compareVersions("1.0.5", "v1.0.5"))
+        assertTrue(AppUpdateChecker.compareVersions("1.1.0", "v1.0.9") > 0)
     }
 }

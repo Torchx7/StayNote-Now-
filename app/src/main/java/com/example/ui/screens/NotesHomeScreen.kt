@@ -68,10 +68,14 @@ import com.example.model.NoteItem
 import com.example.model.UiState
 import com.example.ui.components.NotePaperBackground
 import com.example.ui.components.StickerBadge
+import com.example.ui.components.UpdateAvailableBanner
 import com.example.ui.theme.AppFontOption
 import com.example.ui.theme.LocalStarNotePalette
 import com.example.ui.theme.isDark
 import com.example.ui.theme.toComposeColor
+import com.example.update.ApkDownloadState
+import com.example.update.AppUpdateStatus
+import com.example.update.GitHubReleaseInfo
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -83,6 +87,13 @@ fun NotesHomeScreen(
     onOpenNote: (NoteItem) -> Unit,
     onTogglePin: (NoteItem) -> Unit,
     onManageCategories: () -> Unit,
+    updateStatus: AppUpdateStatus = AppUpdateStatus.Idle,
+    downloadState: ApkDownloadState = ApkDownloadState.Idle,
+    dismissedUpdateTag: String = "",
+    onDownloadUpdate: (GitHubReleaseInfo) -> Unit = {},
+    onInstallReadyApk: (String) -> Unit = {},
+    onOpenInstallPermission: () -> Unit = {},
+    onDismissUpdate: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalStarNotePalette.current
@@ -156,7 +167,18 @@ fun NotesHomeScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            UpdateAvailableBanner(
+                status = updateStatus,
+                downloadState = downloadState,
+                dismissedTag = dismissedUpdateTag,
+                onDownloadUpdate = onDownloadUpdate,
+                onInstallReadyApk = onInstallReadyApk,
+                onOpenInstallPermission = onOpenInstallPermission,
+                onDismiss = onDismissUpdate,
+                modifier = Modifier.padding(bottom = 10.dp)
+            )
 
             OutlinedTextField(
                 value = searchQuery,

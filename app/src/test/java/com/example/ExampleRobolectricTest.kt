@@ -3,10 +3,14 @@ package com.example
 import android.content.Context
 import android.content.Intent
 import android.provider.CalendarContract
+import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import com.example.notifications.ReminderScheduler
 import com.example.ui.components.StickerCatalog
+import com.example.update.AppUpdateChecker
+import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -50,5 +54,60 @@ class ExampleRobolectricTest {
             val drawable = context.getDrawable(resId)
             assertTrue("Failed to load drawable for ${spec.key}", drawable != null)
         }
+    }
+
+    @Test
+    fun `github release json parser extracts apk download url`() {
+        val sampleJson = """
+            {
+              "tag_name": "v1.0.7",
+              "name": "StayNote v1.0.7",
+              "body": "Bug fixes and new stickers",
+              "html_url": "https://github.com/Torchx7/StayNote/releases/tag/v1.0.7",
+              "published_at": "2026-12-08T15:00:00Z",
+              "assets": [
+                {
+                  "name": "checksums.txt",
+                  "size": 128,
+                  "browser_download_url": "https://github.com/Torchx7/StayNote/releases/download/v1.0.7/checksums.txt"
+                },
+                {
+                  "name": "StayNote.apk",
+                  "size": 31457280,
+                  "browser_download_url": "https://github.com/Torchx7/StayNote/releases/download/v1.0.7/StayNote.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val info = AppUpdateChecker.parseReleaseJson(sampleJson)
+        assertEquals("v1.0.7", info?.tagName)
+        assertEquals("1.0.7", info?.versionLabel)
+        assertEquals("https://github.com/Torchx7/StayNote/releases/download/v1.0.7/StayNote.apk", info?.downloadUrl)
+        assertEquals(31457280L, info?.apkSizeBytes)
+        assertEquals("30.0 MB", AppUpdateChecker.formatApkSize(info?.apkSizeBytes ?: 0L))
+        assertTrue(info?.isDirectApk == true)
+    }
+
+    @Test
+    fun `apk file validator and file provider work cleanly`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val validApk = File(updatesDir, "valid.apk").apply {
+            writeBytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0x14, 0x00))
+        }
+        val badApk = File(updatesDir, "bad.apk").apply {
+            writeText("<html>not an apk</html>")
+        }
+
+        assertTrue(AppUpdateChecker.isValidApkFile(validApk))
+        assertFalse(AppUpdateChecker.isValidApkFile(badApk))
+
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", validApk)
+        assertEquals("content", uri.scheme)
+        assertTrue(uri.toString().contains("apk_updates"))
+
+        validApk.delete()
+        badApk.delete()
     }
 }
