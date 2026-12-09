@@ -94,6 +94,7 @@ fun NotesHomeScreen(
     onDownloadUpdate: (GitHubReleaseInfo) -> Unit = {},
     onInstallReadyApk: (String) -> Unit = {},
     onOpenInstallPermission: () -> Unit = {},
+    onOpenReleaseInBrowser: (GitHubReleaseInfo) -> Unit = {},
     onDismissUpdate: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -177,6 +178,7 @@ fun NotesHomeScreen(
                 onDownloadUpdate = onDownloadUpdate,
                 onInstallReadyApk = onInstallReadyApk,
                 onOpenInstallPermission = onOpenInstallPermission,
+                onOpenReleaseInBrowser = onOpenReleaseInBrowser,
                 onDismiss = onDismissUpdate,
                 modifier = Modifier.padding(bottom = 10.dp)
             )

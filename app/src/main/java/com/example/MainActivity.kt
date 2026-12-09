@@ -75,6 +75,7 @@ import com.example.ui.theme.LocalStarNotePalette
 import com.example.ui.theme.StarNoteBackgroundBox
 import com.example.ui.theme.StarNoteTheme
 import com.example.update.ApkDownloadState
+import com.example.update.ApkInstallResult
 import com.example.update.AppUpdateChecker
 import com.example.update.AppUpdatePreferences
 import com.example.update.AppUpdateStatus
@@ -199,9 +200,33 @@ private fun StarNoteAuthenticatedApp(
 
     fun installApkOrRequestPermission(versionLabel: String, apkFilePath: String) {
         if (AppUpdateChecker.canInstallPackages(context)) {
-            downloadState = ApkDownloadState.ReadyToInstall(versionLabel, apkFilePath)
-            if (!AppUpdateChecker.installDownloadedApk(context, apkFilePath)) {
-                downloadState = ApkDownloadState.Error("Could not open Android installer for this APK.")
+            downloadState = ApkDownloadState.Installing(versionLabel, apkFilePath)
+            scope.launch {
+                AppUpdateChecker.installApkWithPackageInstaller(
+                    context = context,
+                    apkFilePath = apkFilePath,
+                    onResult = { result ->
+                        scope.launch(Dispatchers.Main.immediate) {
+                            when (result) {
+                                ApkInstallResult.ConfirmationLaunched -> {
+                                    downloadState = ApkDownloadState.ReadyToInstall(versionLabel, apkFilePath)
+                                }
+                                ApkInstallResult.Succeeded -> {
+                                    downloadState = ApkDownloadState.Idle
+                                    snackbarHostState.showSnackbar("StayNote v$versionLabel installed!")
+                                }
+                                ApkInstallResult.Canceled -> {
+                                    downloadState = ApkDownloadState.ReadyToInstall(versionLabel, apkFilePath)
+                                    snackbarHostState.showSnackbar("Update canceled. Tap Install whenever you're ready.")
+                                }
+                                is ApkInstallResult.Failed -> {
+                                    downloadState = ApkDownloadState.Error(result.message)
+                                    snackbarHostState.showSnackbar(result.message)
+                                }
+                            }
+                        }
+                    }
+                )
             }
         } else {
             downloadState = ApkDownloadState.NeedsInstallPermission(versionLabel, apkFilePath)
@@ -222,7 +247,7 @@ private fun StarNoteAuthenticatedApp(
             }
             return
         }
-        if (downloadState is ApkDownloadState.Downloading) return
+        if (downloadState is ApkDownloadState.Downloading || downloadState is ApkDownloadState.Installing) return
         scope.launch {
             downloadState = ApkDownloadState.Downloading(
                 versionLabel = release.versionLabel,
@@ -246,9 +271,9 @@ private fun StarNoteAuthenticatedApp(
             ).onSuccess { file ->
                 installApkOrRequestPermission(release.versionLabel, file.absolutePath)
             }.onFailure { error ->
-                downloadState = ApkDownloadState.Error(
-                    error.localizedMessage ?: "Download failed. Check your connection and retry."
-                )
+                val msg = error.localizedMessage ?: "Download failed. Check your connection and retry."
+                downloadState = ApkDownloadState.Error(msg)
+                snackbarHostState.showSnackbar(msg)
             }
         }
     }
@@ -259,8 +284,7 @@ private fun StarNoteAuthenticatedApp(
             if (event == Lifecycle.Event.ON_RESUME) {
                 val pending = downloadState as? ApkDownloadState.NeedsInstallPermission
                 if (pending != null && AppUpdateChecker.canInstallPackages(context)) {
-                    downloadState = ApkDownloadState.ReadyToInstall(pending.versionLabel, pending.apkFilePath)
-                    AppUpdateChecker.installDownloadedApk(context, pending.apkFilePath)
+                    installApkOrRequestPermission(pending.versionLabel, pending.apkFilePath)
                 }
             }
         }
@@ -268,13 +292,27 @@ private fun StarNoteAuthenticatedApp(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    fun triggerUpdateCheck(isManual: Boolean) {
-        val slug = AppUpdateChecker.parseGitHubRepoSlug(configuredRepoSlug)
+    fun triggerUpdateCheck(isManual: Boolean, repoOverride: String? = null) {
+        val candidateRaw = repoOverride ?: configuredRepoSlug
+        val slug = AppUpdateChecker.parseGitHubRepoSlug(candidateRaw)
         if (slug == null) {
             if (isManual) {
-                updateStatus = AppUpdateStatus.NeedsRepoConfig(BuildConfig.VERSION_NAME)
+                if (candidateRaw.isBlank()) {
+                    updateStatus = AppUpdateStatus.NeedsRepoConfig(BuildConfig.VERSION_NAME)
+                    scope.launch {
+                        snackbarHostState.showSnackbar("Enter your GitHub repo (e.g. yourname/StayNote) to check updates.")
+                    }
+                } else {
+                    val msg = "Enter a valid GitHub repo like owner/repo or https://github.com/owner/repo"
+                    updateStatus = AppUpdateStatus.Error(msg)
+                    scope.launch { snackbarHostState.showSnackbar(msg) }
+                }
             }
             return
+        }
+        if (slug != configuredRepoSlug) {
+            configuredRepoSlug = slug
+            updatePrefs.setConfiguredRepoSlug(slug)
         }
         scope.launch {
             if (isManual) {
@@ -286,6 +324,9 @@ private fun StarNoteAuthenticatedApp(
             }
             if (isManual || result is AppUpdateStatus.UpdateAvailable) {
                 updateStatus = result
+            }
+            if (isManual && result is AppUpdateStatus.Error) {
+                snackbarHostState.showSnackbar(result.message)
             }
         }
     }
@@ -450,7 +491,18 @@ private fun StarNoteAuthenticatedApp(
                                             installApkOrRequestPermission(label, path)
                                         },
                                         onOpenInstallPermission = {
-                                            AppUpdateChecker.openUnknownSourcesSettings(context)
+                                            if (!AppUpdateChecker.openUnknownSourcesSettings(context)) {
+                                                scope.launch {
+                                                    snackbarHostState.showSnackbar("Open Android Settings -> Allow StayNote to install unknown apps.")
+                                                }
+                                            }
+                                        },
+                                        onOpenReleaseInBrowser = { release ->
+                                            if (!AppUpdateChecker.openUpdateDownload(context, release)) {
+                                                scope.launch {
+                                                    snackbarHostState.showSnackbar("Could not open browser for GitHub release.")
+                                                }
+                                            }
                                         },
                                         onDismissUpdate = { tag ->
                                             dismissedUpdateTag = tag
@@ -511,29 +563,38 @@ private fun StarNoteAuthenticatedApp(
                                         updateStatus = updateStatus,
                                         downloadState = downloadState,
                                         onSaveRepoSlug = { raw ->
-                                            val parsed = AppUpdateChecker.parseGitHubRepoSlug(raw)
-                                            if (parsed == null) {
-                                                updateStatus = AppUpdateStatus.Error(
-                                                    "Enter a valid GitHub repo like owner/repo or https://github.com/owner/repo"
-                                                )
-                                            } else {
-                                                configuredRepoSlug = parsed
-                                                updatePrefs.setConfiguredRepoSlug(parsed)
-                                                triggerUpdateCheck(isManual = true)
-                                            }
+                                            triggerUpdateCheck(isManual = true, repoOverride = raw)
                                         },
                                         onToggleAutoUpdateCheck = { enabled ->
                                             autoUpdateCheckEnabled = enabled
                                             updatePrefs.setAutoCheckEnabled(enabled)
                                         },
-                                        onCheckForUpdates = { triggerUpdateCheck(isManual = true) },
+                                        onCheckForUpdates = { typedRepo ->
+                                            triggerUpdateCheck(isManual = true, repoOverride = typedRepo)
+                                        },
                                         onDownloadUpdate = { release -> startInAppUpdate(release) },
                                         onInstallReadyApk = { path ->
                                             val label = (downloadState as? ApkDownloadState.ReadyToInstall)?.versionLabel ?: ""
                                             installApkOrRequestPermission(label, path)
                                         },
                                         onOpenInstallPermission = {
-                                            AppUpdateChecker.openUnknownSourcesSettings(context)
+                                            if (!AppUpdateChecker.openUnknownSourcesSettings(context)) {
+                                                scope.launch {
+                                                    snackbarHostState.showSnackbar("Open Android Settings -> Allow StayNote to install unknown apps.")
+                                                }
+                                            }
+                                        },
+                                        onOpenReleaseInBrowser = { release ->
+                                            val opened = if (release != null) {
+                                                AppUpdateChecker.openUpdateDownload(context, release)
+                                            } else {
+                                                AppUpdateChecker.openRepoReleasesPage(context, configuredRepoSlug)
+                                            }
+                                            if (!opened) {
+                                                scope.launch {
+                                                    snackbarHostState.showSnackbar("Could not open GitHub Releases in browser.")
+                                                }
+                                            }
                                         }
                                     )
                                 }

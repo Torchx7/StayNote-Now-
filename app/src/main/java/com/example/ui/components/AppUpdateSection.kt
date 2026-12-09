@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
@@ -61,6 +62,7 @@ fun UpdateAvailableBanner(
     onDownloadUpdate: (GitHubReleaseInfo) -> Unit,
     onInstallReadyApk: (String) -> Unit,
     onOpenInstallPermission: () -> Unit,
+    onOpenReleaseInBrowser: (GitHubReleaseInfo) -> Unit,
     onDismiss: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -96,11 +98,15 @@ fun UpdateAvailableBanner(
                                         val pct = downloadState.progress?.let { "${(it * 100).toInt()}%" } ?: "..."
                                         "Downloading v${downloadState.versionLabel} ($pct)"
                                     }
+                                    is ApkDownloadState.Installing ->
+                                        "Opening installer for v${downloadState.versionLabel}..."
                                     is ApkDownloadState.NeedsInstallPermission ->
                                         "Allow StayNote to install updates"
                                     is ApkDownloadState.ReadyToInstall ->
                                         "StayNote v${downloadState.versionLabel} ready to install"
-                                    else -> "StayNote v${release.versionLabel} ready"
+                                    is ApkDownloadState.Error ->
+                                        "Update needs attention"
+                                    ApkDownloadState.Idle -> "StayNote v${release.versionLabel} ready"
                                 },
                                 style = MaterialTheme.typography.titleSmall,
                                 color = palette.text,
@@ -115,10 +121,14 @@ fun UpdateAvailableBanner(
                                         val totMb = AppUpdateChecker.formatApkSize(downloadState.totalBytes)
                                         if (totMb.isNotEmpty()) "$downMb / $totMb" else downMb
                                     }
+                                    is ApkDownloadState.Installing ->
+                                        "Confirm \"Update\" when Android prompts you"
                                     is ApkDownloadState.NeedsInstallPermission ->
                                         "Tap Allow, switch ON \"Allow from this source\", then press Back"
+                                    is ApkDownloadState.ReadyToInstall ->
+                                        "Tap Install to finish updating"
                                     is ApkDownloadState.Error -> downloadState.message
-                                    else -> buildString {
+                                    ApkDownloadState.Idle -> buildString {
                                         append("Installed: v${available.currentVersion}")
                                         if (sizeText.isNotEmpty()) {
                                             append(" • $sizeText")
@@ -126,14 +136,19 @@ fun UpdateAvailableBanner(
                                     }
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = palette.text.copy(alpha = 0.78f),
-                                maxLines = 2,
+                                color = if (downloadState is ApkDownloadState.Error) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    palette.text.copy(alpha = 0.78f)
+                                },
+                                maxLines = if (downloadState is ApkDownloadState.Error) 3 else 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                         Spacer(modifier = Modifier.width(6.dp))
                         when (downloadState) {
-                            is ApkDownloadState.Downloading -> Unit
+                            is ApkDownloadState.Downloading,
+                            is ApkDownloadState.Installing -> Unit
                             is ApkDownloadState.NeedsInstallPermission -> {
                                 Button(
                                     onClick = onOpenInstallPermission,
@@ -159,7 +174,20 @@ fun UpdateAvailableBanner(
                                     Text("Install", fontWeight = FontWeight.Bold)
                                 }
                             }
-                            else -> {
+                            is ApkDownloadState.Error -> {
+                                Button(
+                                    onClick = { onDownloadUpdate(release) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = palette.primary,
+                                        contentColor = if (palette.primary.isDark()) Color.White else Color(0xFF0F172A)
+                                    ),
+                                    modifier = Modifier.testTag("banner_retry_update_button")
+                                ) {
+                                    Text("Retry", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            ApkDownloadState.Idle -> {
                                 Button(
                                     onClick = { onDownloadUpdate(release) },
                                     shape = RoundedCornerShape(12.dp),
@@ -173,7 +201,9 @@ fun UpdateAvailableBanner(
                                 }
                             }
                         }
-                        if (downloadState !is ApkDownloadState.Downloading) {
+                        if (downloadState !is ApkDownloadState.Downloading &&
+                            downloadState !is ApkDownloadState.Installing
+                        ) {
                             IconButton(onClick = { onDismiss(release.tagName) }) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
@@ -199,6 +229,28 @@ fun UpdateAvailableBanner(
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
+                    } else if (downloadState is ApkDownloadState.Installing) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LinearProgressIndicator(
+                            color = palette.primary,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else if (downloadState is ApkDownloadState.Error) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(onClick = { onOpenReleaseInBrowser(release) }) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Open Release in Browser")
+                            }
+                        }
                     }
                 }
             }
@@ -214,10 +266,11 @@ fun AppUpdatesCard(
     downloadState: ApkDownloadState,
     onSaveRepoInput: (String) -> Unit,
     onToggleAutoCheck: (Boolean) -> Unit,
-    onCheckNow: () -> Unit,
+    onCheckNow: (String) -> Unit,
     onDownloadUpdate: (GitHubReleaseInfo) -> Unit,
     onInstallReadyApk: (String) -> Unit,
     onOpenInstallPermission: () -> Unit,
+    onOpenReleaseInBrowser: (GitHubReleaseInfo?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalStarNotePalette.current
@@ -454,6 +507,18 @@ fun AppUpdatesCard(
                                         )
                                     }
                                 }
+                                is ApkDownloadState.Installing -> {
+                                    Text(
+                                        text = "Opening Android installer for v${downloadState.versionLabel}...",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = palette.text,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    LinearProgressIndicator(
+                                        color = palette.primary,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
                                 is ApkDownloadState.NeedsInstallPermission -> {
                                     Text(
                                         text = "One-time step: allow StayNote to install updates in Settings, then tap Back.",
@@ -463,7 +528,9 @@ fun AppUpdatesCard(
                                     Button(
                                         onClick = onOpenInstallPermission,
                                         shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
                                     ) {
                                         Icon(Icons.Rounded.Settings, contentDescription = null)
                                         Spacer(modifier = Modifier.width(6.dp))
@@ -476,11 +543,24 @@ fun AppUpdatesCard(
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .height(48.dp)
                                             .testTag("install_update_button")
                                     ) {
                                         Icon(Icons.Rounded.InstallMobile, contentDescription = null)
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text("Install StayNote v${downloadState.versionLabel}")
+                                    }
+                                    TextButton(
+                                        onClick = { onOpenReleaseInBrowser(release) },
+                                        modifier = Modifier.align(Alignment.End)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Open in Browser")
                                     }
                                 }
                                 is ApkDownloadState.Error -> {
@@ -494,11 +574,27 @@ fun AppUpdatesCard(
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .height(48.dp)
                                             .testTag("download_update_button")
                                     ) {
                                         Icon(Icons.Rounded.Download, contentDescription = null)
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text("Retry Update (v${release.versionLabel})")
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onOpenReleaseInBrowser(release) },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Open Release Page in Browser")
                                     }
                                 }
                                 ApkDownloadState.Idle -> {
@@ -507,6 +603,7 @@ fun AppUpdatesCard(
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .height(48.dp)
                                             .testTag("download_update_button")
                                     ) {
                                         Icon(Icons.Rounded.Download, contentDescription = null)
@@ -519,11 +616,18 @@ fun AppUpdatesCard(
                     }
                 }
                 is AppUpdateStatus.NeedsRepoConfig -> {
-                    Text(
-                        text = "Enter your GitHub repository above (for example, yourname/StayNote) to check for updates.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.text.copy(alpha = 0.75f)
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = palette.primary.copy(alpha = 0.12f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Enter your GitHub repository above (for example, yourname/StayNote), then tap Check GitHub for Updates.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.text,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
                 }
                 is AppUpdateStatus.Error -> {
                     Surface(
@@ -542,9 +646,17 @@ fun AppUpdatesCard(
             }
 
             OutlinedButton(
-                onClick = onCheckNow,
+                onClick = {
+                    val typedParsed = AppUpdateChecker.parseGitHubRepoSlug(repoInput)
+                    if (typedParsed != null) {
+                        repoInput = typedParsed
+                        isEditingRepo = false
+                    }
+                    onCheckNow(if (isEditingRepo || repoInput.isNotBlank()) repoInput else configuredRepoSlug)
+                },
                 enabled = updateStatus !is AppUpdateStatus.Checking &&
-                    downloadState !is ApkDownloadState.Downloading,
+                    downloadState !is ApkDownloadState.Downloading &&
+                    downloadState !is ApkDownloadState.Installing,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -554,6 +666,21 @@ fun AppUpdatesCard(
                 Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Check GitHub for Updates")
+            }
+
+            if (configuredRepoSlug.isNotBlank() && updateStatus !is AppUpdateStatus.UpdateAvailable) {
+                TextButton(
+                    onClick = { onOpenReleaseInBrowser(null) },
+                    modifier = Modifier.align(Alignment.End)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("View Releases on GitHub")
+                }
             }
         }
     }

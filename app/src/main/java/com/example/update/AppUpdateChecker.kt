@@ -1,20 +1,29 @@
 package com.example.update
 
+import android.app.Activity
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.content.IntentCompat
 import com.example.BuildConfig
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 
 data class GitHubReleaseInfo(
@@ -67,12 +76,24 @@ sealed interface ApkDownloadState {
         val apkFilePath: String
     ) : ApkDownloadState
 
+    data class Installing(
+        val versionLabel: String,
+        val apkFilePath: String
+    ) : ApkDownloadState
+
     data class ReadyToInstall(
         val versionLabel: String,
         val apkFilePath: String
     ) : ApkDownloadState
 
     data class Error(val message: String) : ApkDownloadState
+}
+
+sealed interface ApkInstallResult {
+    data object ConfirmationLaunched : ApkInstallResult
+    data object Succeeded : ApkInstallResult
+    data object Canceled : ApkInstallResult
+    data class Failed(val message: String) : ApkInstallResult
 }
 
 class AppUpdatePreferences(context: Context) {
@@ -121,9 +142,13 @@ object AppUpdateChecker {
     private val SEGMENT_REGEX = Regex("^[A-Za-z0-9_.-]+$")
     const val AUTO_CHECK_INTERVAL_MILLIS = 6L * 60L * 60L * 1000L
     private const val MAX_REDIRECTS = 6
+    private const val ACTION_INSTALL_COMMIT = "com.example.update.ACTION_INSTALL_COMMIT"
 
     fun parseGitHubRepoSlug(rawInput: String): String? {
         val trimmed = rawInput.trim()
+            .substringBefore('?')
+            .substringBefore('#')
+            .trim()
         if (trimmed.isEmpty()) return null
 
         val normalized = trimmed
@@ -175,6 +200,21 @@ object AppUpdateChecker {
 
     fun parseReleaseJson(jsonBody: String): GitHubReleaseInfo? {
         val root = JSONObject(jsonBody)
+        return parseReleaseObject(root)
+    }
+
+    fun parseReleaseListJson(jsonBody: String): GitHubReleaseInfo? {
+        val array = JSONArray(jsonBody)
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            if (obj.optBoolean("draft", false)) continue
+            val parsed = parseReleaseObject(obj)
+            if (parsed != null) return parsed
+        }
+        return null
+    }
+
+    private fun parseReleaseObject(root: JSONObject): GitHubReleaseInfo? {
         val tagName = root.optString("tag_name", "").trim()
         if (tagName.isEmpty()) return null
 
@@ -222,52 +262,82 @@ object AppUpdateChecker {
         val cleanSlug = parseGitHubRepoSlug(repoSlug)
             ?: return@withContext AppUpdateStatus.NeedsRepoConfig(currentVersion)
 
-        var connection: HttpURLConnection? = null
         try {
-            val apiUrl = URL("https://api.github.com/repos/$cleanSlug/releases/latest")
-            connection = (apiUrl.openConnection() as HttpURLConnection).apply {
+            val latestResponse = fetchGitHubJson(
+                urlString = "https://api.github.com/repos/$cleanSlug/releases/latest",
+                currentVersion = currentVersion
+            )
+
+            when (latestResponse.first) {
+                HttpURLConnection.HTTP_OK -> {
+                    val release = parseReleaseJson(latestResponse.second)
+                        ?: return@withContext AppUpdateStatus.Error("GitHub release did not contain a valid tag or download link.")
+                    evaluateReleaseStatus(currentVersion, release)
+                }
+                HttpURLConnection.HTTP_NOT_FOUND -> {
+                    val listResponse = fetchGitHubJson(
+                        urlString = "https://api.github.com/repos/$cleanSlug/releases?per_page=5",
+                        currentVersion = currentVersion
+                    )
+                    if (listResponse.first == HttpURLConnection.HTTP_OK) {
+                        val release = parseReleaseListJson(listResponse.second)
+                        if (release != null) {
+                            return@withContext evaluateReleaseStatus(currentVersion, release)
+                        }
+                    }
+                    AppUpdateStatus.Error("No published GitHub Releases found yet for $cleanSlug.")
+                }
+                HttpURLConnection.HTTP_FORBIDDEN, 429 -> {
+                    AppUpdateStatus.Error("GitHub rate limit reached. Try again in a few minutes or open Releases in browser.")
+                }
+                else -> {
+                    AppUpdateStatus.Error("Could not check GitHub updates (HTTP ${latestResponse.first}).")
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to check GitHub releases", e)
+            AppUpdateStatus.Error("Unable to reach GitHub. Check your internet connection.")
+        }
+    }
+
+    private fun fetchGitHubJson(urlString: String, currentVersion: String): Pair<Int, String> {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL(urlString).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 10_000
                 readTimeout = 10_000
                 setRequestProperty("Accept", "application/vnd.github+json")
                 setRequestProperty("User-Agent", "StayNote-Android/$currentVersion")
             }
-
             val code = connection.responseCode
-            when (code) {
-                HttpURLConnection.HTTP_OK -> {
-                    val body = connection.inputStream.bufferedReader().use { it.readText() }
-                    val release = parseReleaseJson(body)
-                        ?: return@withContext AppUpdateStatus.Error("GitHub release did not contain a valid tag or download link.")
-                    val cmp = compareVersions(currentVersion, release.tagName)
-                    if (cmp < 0) {
-                        AppUpdateStatus.UpdateAvailable(
-                            currentVersion = currentVersion,
-                            release = release
-                        )
-                    } else {
-                        AppUpdateStatus.UpToDate(
-                            currentVersion = currentVersion,
-                            latestVersion = release.versionLabel,
-                            checkedAtMillis = System.currentTimeMillis()
-                        )
-                    }
-                }
-                HttpURLConnection.HTTP_NOT_FOUND -> {
-                    AppUpdateStatus.Error("No published GitHub Releases found yet for $cleanSlug.")
-                }
-                HttpURLConnection.HTTP_FORBIDDEN, 429 -> {
-                    AppUpdateStatus.Error("GitHub rate limit reached. Try again in a few minutes.")
-                }
-                else -> {
-                    AppUpdateStatus.Error("Could not check GitHub updates (HTTP $code).")
-                }
+            val body = if (code == HttpURLConnection.HTTP_OK) {
+                connection.inputStream.bufferedReader().use { it.readText() }
+            } else {
+                ""
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to check GitHub releases", e)
-            AppUpdateStatus.Error("Unable to reach GitHub. Check your internet connection.")
+            code to body
         } finally {
             connection?.disconnect()
+        }
+    }
+
+    private fun evaluateReleaseStatus(
+        currentVersion: String,
+        release: GitHubReleaseInfo
+    ): AppUpdateStatus {
+        val cmp = compareVersions(currentVersion, release.tagName)
+        return if (cmp < 0) {
+            AppUpdateStatus.UpdateAvailable(
+                currentVersion = currentVersion,
+                release = release
+            )
+        } else {
+            AppUpdateStatus.UpToDate(
+                currentVersion = currentVersion,
+                latestVersion = release.versionLabel,
+                checkedAtMillis = System.currentTimeMillis()
+            )
         }
     }
 
@@ -385,17 +455,166 @@ object AppUpdateChecker {
 
     fun openUnknownSourcesSettings(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        val scopedIntent = Intent(
+            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.parse("package:${context.packageName}")
+        ).apply {
+            if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val scopedLaunched = runCatching {
+            context.startActivity(scopedIntent)
+        }.onFailure { error ->
+            Log.w(TAG, "Scoped unknown sources settings failed, trying generic settings", error)
+        }.isSuccess
+        if (scopedLaunched) return true
+
         return runCatching {
-            val intent = Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${context.packageName}")
-            ).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val fallbackIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(intent)
+            context.startActivity(fallbackIntent)
         }.onFailure { error ->
             Log.e(TAG, "Failed to open install unknown apps settings", error)
         }.isSuccess
+    }
+
+    suspend fun installApkWithPackageInstaller(
+        context: Context,
+        apkFilePath: String,
+        onResult: (ApkInstallResult) -> Unit
+    ) {
+        val file = File(apkFilePath)
+        if (!isValidApkFile(file)) {
+            onResult(ApkInstallResult.Failed("Downloaded APK is missing or invalid. Tap Retry to download again."))
+            return
+        }
+
+        val appContext = context.applicationContext
+        val action = "$ACTION_INSTALL_COMMIT.${System.nanoTime()}"
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(recvContext: Context, intent: Intent) {
+                val status = intent.getIntExtra(
+                    PackageInstaller.EXTRA_STATUS,
+                    PackageInstaller.STATUS_FAILURE
+                )
+                val statusMessage = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
+
+                when (status) {
+                    PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                        val confirmIntent = IntentCompat.getParcelableExtra(
+                            intent,
+                            Intent.EXTRA_INTENT,
+                            Intent::class.java
+                        )
+                        if (confirmIntent != null) {
+                            confirmIntent.apply {
+                                if (context !is Activity) {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                            }
+                            val launched = runCatching {
+                                context.startActivity(confirmIntent)
+                            }.onFailure { err ->
+                                Log.e(TAG, "Failed launching PackageInstaller confirmation", err)
+                            }.isSuccess
+                            if (launched) {
+                                onResult(ApkInstallResult.ConfirmationLaunched)
+                            } else {
+                                if (installDownloadedApk(context, apkFilePath)) {
+                                    onResult(ApkInstallResult.ConfirmationLaunched)
+                                } else {
+                                    unregisterQuietly(appContext, this)
+                                    onResult(ApkInstallResult.Failed("Android blocked the installer popup. Tap Open in Browser to install manually."))
+                                }
+                            }
+                        } else {
+                            unregisterQuietly(appContext, this)
+                            onResult(ApkInstallResult.Failed("Installer confirmation intent was missing."))
+                        }
+                    }
+                    PackageInstaller.STATUS_SUCCESS -> {
+                        unregisterQuietly(appContext, this)
+                        onResult(ApkInstallResult.Succeeded)
+                    }
+                    PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                        unregisterQuietly(appContext, this)
+                        onResult(ApkInstallResult.Canceled)
+                    }
+                    PackageInstaller.STATUS_FAILURE_CONFLICT -> {
+                        unregisterQuietly(appContext, this)
+                        onResult(
+                            ApkInstallResult.Failed(
+                                "Signing key differs from the currently installed build. Open GitHub Releases to download or uninstall this build once first (cloud notes stay saved in your Google account)."
+                            )
+                        )
+                    }
+                    else -> {
+                        unregisterQuietly(appContext, this)
+                        val detail = statusMessage.ifBlank { "Install failed (code $status)." }
+                        onResult(ApkInstallResult.Failed(detail))
+                    }
+                }
+            }
+        }
+
+        ContextCompat.registerReceiver(
+            appContext,
+            receiver,
+            IntentFilter(action),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+
+        val commitResult = withContext(Dispatchers.IO) {
+            runCatching {
+                val packageInstaller = appContext.packageManager.packageInstaller
+                val params = PackageInstaller.SessionParams(
+                    PackageInstaller.SessionParams.MODE_FULL_INSTALL
+                ).apply {
+                    setAppPackageName(appContext.packageName)
+                    setSize(file.length())
+                }
+                val sessionId = packageInstaller.createSession(params)
+                packageInstaller.openSession(sessionId).use { session ->
+                    FileInputStream(file).use { input ->
+                        session.openWrite("staynote_update.apk", 0, file.length()).use { output ->
+                            input.copyTo(output, bufferSize = 32 * 1024)
+                            session.fsync(output)
+                        }
+                    }
+
+                    val callbackIntent = Intent(action).apply {
+                        setPackage(appContext.packageName)
+                    }
+                    val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+                    val pendingIntent = PendingIntent.getBroadcast(
+                        appContext,
+                        sessionId,
+                        callbackIntent,
+                        flags
+                    )
+                    session.commit(pendingIntent.intentSender)
+                }
+            }
+        }
+
+        commitResult.onFailure { error ->
+            unregisterQuietly(appContext, receiver)
+            Log.w(TAG, "PackageInstaller session commit failed, trying ACTION_VIEW fallback", error)
+            if (installDownloadedApk(context, apkFilePath)) {
+                onResult(ApkInstallResult.ConfirmationLaunched)
+            } else {
+                onResult(
+                    ApkInstallResult.Failed(
+                        error.localizedMessage ?: "Could not open Android installer for this APK."
+                    )
+                )
+            }
+        }
+    }
+
+    private fun unregisterQuietly(context: Context, receiver: BroadcastReceiver) {
+        runCatching { context.unregisterReceiver(receiver) }
     }
 
     fun installDownloadedApk(context: Context, apkFilePath: String): Boolean {
@@ -407,25 +626,40 @@ object AppUpdateChecker {
                 "${context.packageName}.fileprovider",
                 file
             )
-            val intent = Intent(Intent.ACTION_VIEW).apply {
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(contentUri, "application/vnd.android.package-archive")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (context !is Activity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
             }
-            context.startActivity(intent)
+            context.startActivity(viewIntent)
         }.onFailure { error ->
             Log.e(TAG, "Failed to launch APK package installer", error)
         }.isSuccess
     }
 
     fun openUpdateDownload(context: Context, release: GitHubReleaseInfo): Boolean {
+        val targetUrl = release.releasePageUrl.ifBlank { release.downloadUrl }
+        return openBrowserUrl(context, targetUrl)
+    }
+
+    fun openRepoReleasesPage(context: Context, repoSlug: String): Boolean {
+        val cleanSlug = parseGitHubRepoSlug(repoSlug) ?: return false
+        return openBrowserUrl(context, "https://github.com/$cleanSlug/releases")
+    }
+
+    private fun openBrowserUrl(context: Context, url: String): Boolean {
+        if (url.isBlank()) return false
         return runCatching {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(release.downloadUrl)).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                if (context !is Activity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
             }
             context.startActivity(intent)
         }.onFailure { error ->
-            Log.e(TAG, "Failed to open update download URL", error)
+            Log.e(TAG, "Failed to open URL: $url", error)
         }.isSuccess
     }
 

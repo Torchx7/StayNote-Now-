@@ -97,10 +97,11 @@ fun CustomizeScreen(
     downloadState: ApkDownloadState = ApkDownloadState.Idle,
     onSaveRepoSlug: (String) -> Unit = {},
     onToggleAutoUpdateCheck: (Boolean) -> Unit = {},
-    onCheckForUpdates: () -> Unit = {},
+    onCheckForUpdates: (String) -> Unit = {},
     onDownloadUpdate: (GitHubReleaseInfo) -> Unit = {},
     onInstallReadyApk: (String) -> Unit = {},
     onOpenInstallPermission: () -> Unit = {},
+    onOpenReleaseInBrowser: (GitHubReleaseInfo?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalStarNotePalette.current
@@ -507,7 +508,8 @@ fun CustomizeScreen(
                 onCheckNow = onCheckForUpdates,
                 onDownloadUpdate = onDownloadUpdate,
                 onInstallReadyApk = onInstallReadyApk,
-                onOpenInstallPermission = onOpenInstallPermission
+                onOpenInstallPermission = onOpenInstallPermission,
+                onOpenReleaseInBrowser = onOpenReleaseInBrowser
             )
         }
 

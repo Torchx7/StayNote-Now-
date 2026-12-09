@@ -90,6 +90,29 @@ class ExampleRobolectricTest {
     }
 
     @Test
+    fun `release list parser skips drafts and extracts apk asset`() {
+        val json = """
+            [
+              {"tag_name": "v1.0.9", "draft": true, "html_url": "https://example.com/draft"},
+              {
+                "tag_name": "v1.0.8",
+                "draft": false,
+                "prerelease": true,
+                "name": "StayNote v1.0.8",
+                "html_url": "https://github.com/Torchx7/StayNote/releases/tag/v1.0.8",
+                "assets": [
+                  {"name": "StayNote.apk", "browser_download_url": "https://github.com/Torchx7/StayNote/releases/download/v1.0.8/StayNote.apk", "size": 31457280}
+                ]
+              }
+            ]
+        """.trimIndent()
+        val parsed = AppUpdateChecker.parseReleaseListJson(json)
+        assertEquals("1.0.8", parsed?.versionLabel)
+        assertTrue(parsed?.isDirectApk == true)
+        assertEquals(31457280L, parsed?.apkSizeBytes)
+    }
+
+    @Test
     fun `apk file validator and file provider work cleanly`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }

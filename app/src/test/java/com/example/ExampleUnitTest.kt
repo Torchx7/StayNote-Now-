@@ -81,6 +81,7 @@ class ExampleUnitTest {
         assertEquals("Torchx7/StayNote", AppUpdateChecker.parseGitHubRepoSlug("Torchx7/StayNote"))
         assertEquals("Torchx7/StayNote", AppUpdateChecker.parseGitHubRepoSlug("https://github.com/Torchx7/StayNote"))
         assertEquals("Torchx7/StayNote", AppUpdateChecker.parseGitHubRepoSlug("https://github.com/Torchx7/StayNote/releases/latest"))
+        assertEquals("Torchx7/StayNote", AppUpdateChecker.parseGitHubRepoSlug("https://github.com/Torchx7/StayNote?tab=readme-ov-file#top"))
         assertEquals("Torchx7/StayNote", AppUpdateChecker.parseGitHubRepoSlug("github.com/Torchx7/StayNote.git"))
         assertNull(AppUpdateChecker.parseGitHubRepoSlug("not-a-repo"))
         assertNull(AppUpdateChecker.parseGitHubRepoSlug(""))
