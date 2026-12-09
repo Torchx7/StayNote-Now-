@@ -5,7 +5,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteSweep
@@ -59,7 +61,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -72,6 +76,7 @@ import com.example.model.NoteBackgroundStyle
 import com.example.ui.theme.isDark
 import com.example.ui.theme.toComposeColor
 import java.util.Locale
+import kotlin.math.hypot
 
 @Composable
 fun NotePaperBackground(
@@ -196,84 +201,87 @@ private enum class BrushPreset(
 }
 
 @Composable
-fun NoteDrawingPad(
-    strokes: List<DrawingStroke>,
-    isDrawingActive: Boolean,
-    defaultBrushColorArgb: Long,
-    onStrokesChanged: (List<DrawingStroke>) -> Unit,
-    onRequestCloseDrawing: () -> Unit,
+fun NoteDrawingToolbar(
+    strokesCount: Int,
+    brushColorArgb: Long,
+    selectedBrushWidth: Double,
+    selectedBrushAlpha: Double,
+    isEraserActive: Boolean,
+    onBrushColorSelected: (Long) -> Unit,
+    onBrushPresetSelected: (width: Double, alpha: Double) -> Unit,
+    onToggleEraser: (Boolean) -> Unit,
+    onUndo: () -> Unit,
+    onClearAll: () -> Unit,
+    onDone: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (!isDrawingActive && strokes.isEmpty()) return
-
-    var brushColorArgb by remember(defaultBrushColorArgb) { mutableLongStateOf(defaultBrushColorArgb) }
-    var selectedPreset by remember { mutableStateOf(BrushPreset.PEN) }
     var showBrushColorWheel by remember { mutableStateOf(false) }
 
-    val activePoints = remember { mutableStateListOf<Offset>() }
-
-    Column(
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 3.dp,
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color.White.copy(alpha = 0.76f))
-            .border(1.5.dp, brushColorArgb.toComposeColor().copy(alpha = 0.4f), RoundedCornerShape(18.dp))
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .border(1.dp, brushColorArgb.toComposeColor().copy(alpha = 0.45f), RoundedCornerShape(18.dp))
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Rounded.Brush,
-                    contentDescription = null,
-                    tint = brushColorArgb.toComposeColor(),
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = if (isDrawingActive) "Sketch Pad (draw below)" else "Sketch (${strokes.size} strokes)",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Color(0xFF0F172A),
-                    fontWeight = FontWeight.Bold
-                )
-            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Brush,
+                        contentDescription = null,
+                        tint = brushColorArgb.toComposeColor(),
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isEraserActive) "Eraser — drag over strokes" else "Draw directly on your note",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
 
-            if (isDrawingActive) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
-                        onClick = {
-                            if (strokes.isNotEmpty()) {
-                                onStrokesChanged(strokes.dropLast(1))
-                            }
-                        },
-                        enabled = strokes.isNotEmpty(),
+                        onClick = onUndo,
+                        enabled = strokesCount > 0,
                         modifier = Modifier
                             .size(34.dp)
                             .testTag("drawing_undo_button")
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo stroke", tint = Color(0xFF0F172A))
+                        Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo stroke")
                     }
                     IconButton(
-                        onClick = { onStrokesChanged(emptyList()) },
-                        enabled = strokes.isNotEmpty(),
+                        onClick = onClearAll,
+                        enabled = strokesCount > 0,
                         modifier = Modifier
                             .size(34.dp)
                             .testTag("drawing_clear_button")
                     ) {
-                        Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear drawing", tint = MaterialTheme.colorScheme.error)
+                        Icon(
+                            Icons.Rounded.DeleteSweep,
+                            contentDescription = "Clear drawing",
+                            tint = MaterialTheme.colorScheme.error
+                        )
                     }
-                    TextButton(onClick = onRequestCloseDrawing) {
-                        Text("Done")
+                    TextButton(
+                        onClick = onDone,
+                        modifier = Modifier.testTag("drawing_done_button")
+                    ) {
+                        Text("Done", fontWeight = FontWeight.Bold)
                     }
                 }
             }
-        }
 
-        if (isDrawingActive) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -286,7 +294,7 @@ fun NoteDrawingPad(
                         .size(34.dp)
                         .clip(CircleShape)
                         .background(brushColorArgb.toComposeColor())
-                        .border(2.dp, Color(0xFF0F172A), CircleShape)
+                        .border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
                         .clickable { showBrushColorWheel = true }
                         .testTag("drawing_color_wheel_button"),
                     contentAlignment = Alignment.Center
@@ -300,86 +308,31 @@ fun NoteDrawingPad(
                 }
 
                 BrushPreset.entries.forEach { preset ->
+                    val selected = !isEraserActive &&
+                        selectedBrushWidth == preset.width &&
+                        selectedBrushAlpha == preset.alpha
                     FilterChip(
-                        selected = selectedPreset == preset,
-                        onClick = { selectedPreset = preset },
+                        selected = selected,
+                        onClick = {
+                            onToggleEraser(false)
+                            onBrushPresetSelected(preset.width, preset.alpha)
+                        },
                         label = { Text(preset.label) }
                     )
                 }
-            }
-        }
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(if (isDrawingActive) 220.dp else 150.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color.White.copy(alpha = 0.85f))
-                .border(1.dp, Color(0xFF0F172A).copy(alpha = 0.12f), RoundedCornerShape(14.dp))
-                .testTag("note_drawing_canvas")
-        ) {
-            val canvasModifier = if (isDrawingActive) {
-                Modifier
-                    .fillMaxSize()
-                    .pointerInput(brushColorArgb, selectedPreset, strokes) {
-                        detectDragGestures(
-                            onDragStart = { start ->
-                                activePoints.clear()
-                                val nx = (start.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
-                                val ny = (start.y / size.height.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
-                                activePoints.add(Offset(nx, ny))
-                            },
-                            onDrag = { change, _ ->
-                                change.consume()
-                                val pos = change.position
-                                val nx = (pos.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
-                                val ny = (pos.y / size.height.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
-                                activePoints.add(Offset(nx, ny))
-                            },
-                            onDragEnd = {
-                                if (activePoints.isNotEmpty()) {
-                                    val encoded = encodePoints(activePoints)
-                                    val newStroke = DrawingStroke(
-                                        colorArgb = brushColorArgb,
-                                        strokeWidth = selectedPreset.width,
-                                        alpha = selectedPreset.alpha,
-                                        points = encoded
-                                    )
-                                    onStrokesChanged((strokes + newStroke).take(120))
-                                    activePoints.clear()
-                                }
-                            },
-                            onDragCancel = { activePoints.clear() }
+                FilterChip(
+                    selected = isEraserActive,
+                    onClick = { onToggleEraser(!isEraserActive) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoFixHigh,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
                         )
-                    }
-            } else {
-                Modifier.fillMaxSize()
-            }
-
-            Canvas(modifier = canvasModifier) {
-                strokes.forEach { stroke ->
-                    val pts = decodePoints(stroke.points)
-                    drawNormalizedStroke(
-                        points = pts,
-                        color = stroke.colorArgb.toComposeColor().copy(alpha = stroke.alpha.toFloat().coerceIn(0.1f, 1f)),
-                        strokeWidthPx = stroke.strokeWidth.toFloat().dp.toPx()
-                    )
-                }
-                if (activePoints.isNotEmpty()) {
-                    drawNormalizedStroke(
-                        points = activePoints,
-                        color = brushColorArgb.toComposeColor().copy(alpha = selectedPreset.alpha.toFloat()),
-                        strokeWidthPx = selectedPreset.width.toFloat().dp.toPx()
-                    )
-                }
-            }
-
-            if (strokes.isEmpty() && activePoints.isEmpty() && isDrawingActive) {
-                Text(
-                    text = "Draw with your finger here...",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF64748B),
-                    modifier = Modifier.align(Alignment.Center)
+                    },
+                    label = { Text("Eraser") },
+                    modifier = Modifier.testTag("drawing_eraser_chip")
                 )
             }
         }
@@ -390,8 +343,144 @@ fun NoteDrawingPad(
             title = "Brush Color",
             initialColorArgb = brushColorArgb,
             onDismiss = { showBrushColorWheel = false },
-            onColorSelected = { brushColorArgb = it }
+            onColorSelected = {
+                onToggleEraser(false)
+                onBrushColorSelected(it)
+            }
         )
+    }
+}
+
+@Composable
+fun FullNoteDrawingOverlay(
+    strokes: List<DrawingStroke>,
+    isDrawingActive: Boolean,
+    isEraserActive: Boolean,
+    brushColorArgb: Long,
+    brushWidth: Double,
+    brushAlpha: Double,
+    onStrokesChanged: (List<DrawingStroke>) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val activePoints = remember { mutableStateListOf<Offset>() }
+
+    val pointerModifier = if (isDrawingActive) {
+        Modifier.pointerInput(brushColorArgb, brushWidth, brushAlpha, isEraserActive, strokes) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                down.consume()
+
+                val w = size.width.toFloat().coerceAtLeast(1f)
+                val h = size.height.toFloat().coerceAtLeast(1f)
+                fun toNormalized(pos: Offset): Offset = Offset(
+                    (pos.x / w).coerceIn(0f, 1f),
+                    (pos.y / h).coerceIn(0f, 1f)
+                )
+
+                var workingStrokes = strokes
+                val startPt = toNormalized(down.position)
+                if (isEraserActive) {
+                    val filtered = eraseStrokesNear(workingStrokes, startPt)
+                    if (filtered.size != workingStrokes.size) {
+                        workingStrokes = filtered
+                        onStrokesChanged(workingStrokes)
+                    }
+                } else {
+                    activePoints.clear()
+                    activePoints.add(startPt)
+                }
+
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (change.changedToUpIgnoreConsumed()) {
+                        change.consume()
+                        break
+                    }
+                    if (change.positionChange() != Offset.Zero) {
+                        change.consume()
+                        val pt = toNormalized(change.position)
+                        if (isEraserActive) {
+                            val filtered = eraseStrokesNear(workingStrokes, pt)
+                            if (filtered.size != workingStrokes.size) {
+                                workingStrokes = filtered
+                                onStrokesChanged(workingStrokes)
+                            }
+                        } else {
+                            activePoints.add(pt)
+                        }
+                    }
+                }
+
+                if (!isEraserActive && activePoints.isNotEmpty()) {
+                    val encoded = encodePoints(activePoints)
+                    val newStroke = DrawingStroke(
+                        colorArgb = brushColorArgb,
+                        strokeWidth = brushWidth,
+                        alpha = brushAlpha,
+                        points = encoded
+                    )
+                    onStrokesChanged((workingStrokes + newStroke).take(150))
+                    activePoints.clear()
+                }
+            }
+        }
+    } else {
+        Modifier
+    }
+
+    Canvas(
+        modifier = modifier
+            .then(pointerModifier)
+            .testTag("note_drawing_canvas")
+    ) {
+        strokes.forEach { stroke ->
+            val pts = decodePoints(stroke.points)
+            drawNormalizedStroke(
+                points = pts,
+                color = stroke.colorArgb.toComposeColor().copy(alpha = stroke.alpha.toFloat().coerceIn(0.1f, 1f)),
+                strokeWidthPx = stroke.strokeWidth.toFloat().dp.toPx()
+            )
+        }
+        if (activePoints.isNotEmpty()) {
+            drawNormalizedStroke(
+                points = activePoints,
+                color = brushColorArgb.toComposeColor().copy(alpha = brushAlpha.toFloat().coerceIn(0.1f, 1f)),
+                strokeWidthPx = brushWidth.toFloat().dp.toPx()
+            )
+        }
+    }
+}
+
+@Composable
+fun NoteMiniDrawingPreview(
+    strokes: List<DrawingStroke>,
+    modifier: Modifier = Modifier
+) {
+    if (strokes.isEmpty()) return
+    Canvas(modifier = modifier) {
+        strokes.forEach { stroke ->
+            val pts = decodePoints(stroke.points)
+            drawNormalizedStroke(
+                points = pts,
+                color = stroke.colorArgb.toComposeColor().copy(
+                    alpha = (stroke.alpha.toFloat() * 0.72f).coerceIn(0.1f, 0.9f)
+                ),
+                strokeWidthPx = (stroke.strokeWidth.toFloat() * 0.42f).coerceAtLeast(1.2f).dp.toPx()
+            )
+        }
+    }
+}
+
+internal fun eraseStrokesNear(
+    strokes: List<DrawingStroke>,
+    targetNorm: Offset,
+    threshold: Float = 0.045f
+): List<DrawingStroke> {
+    if (strokes.isEmpty()) return strokes
+    return strokes.filterNot { stroke ->
+        val pts = decodePoints(stroke.points)
+        pts.any { pt -> hypot(pt.x - targetNorm.x, pt.y - targetNorm.y) <= threshold }
     }
 }
 
@@ -444,7 +533,7 @@ private fun encodePoints(points: List<Offset>): String {
         }
 }
 
-private fun decodePoints(encoded: String): List<Offset> {
+internal fun decodePoints(encoded: String): List<Offset> {
     if (encoded.isBlank()) return emptyList()
     return encoded.split(";").mapNotNull { token ->
         val parts = token.split(",")

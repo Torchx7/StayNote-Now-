@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -27,6 +28,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Brush
@@ -43,6 +45,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AlertDialog
@@ -62,6 +65,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -435,78 +439,152 @@ private fun buildHeartPath(canvasSize: Size): Path {
 }
 
 @Composable
-fun DraggableStickerCanvas(
+fun FullNoteStickerOverlay(
     stickers: List<StickerPlacementModel>,
+    interactive: Boolean,
+    selectedStickerId: String?,
+    onSelectSticker: (String?) -> Unit,
     onMoveSticker: (id: String, newX: Double, newY: Double) -> Unit,
+    onResizeSticker: (id: String, newScale: Double) -> Unit,
     onRemoveSticker: (id: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (stickers.isEmpty()) return
 
     val density = LocalDensity.current
-    val stickerSize = 54.dp
-    val stickerPx = with(density) { stickerSize.toPx() }
+    val baseSize = 58.dp
 
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(128.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color.Black.copy(alpha = 0.04f))
-            .border(1.dp, Color.Black.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
-            .padding(6.dp)
-    ) {
+    BoxWithConstraints(modifier = modifier.padding(6.dp)) {
         val maxWidthPx = with(density) { maxWidth.toPx() }
         val maxHeightPx = with(density) { maxHeight.toPx() }
-        val usableW = (maxWidthPx - stickerPx).coerceAtLeast(1f)
-        val usableH = (maxHeightPx - stickerPx).coerceAtLeast(1f)
-
-        Text(
-            text = "Sticker Board (drag to arrange, tap x to remove)",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(4.dp)
-        )
 
         stickers.forEach { placement ->
+            val scale = placement.scale.toFloat().coerceIn(0.6f, 1.85f)
+            val stickerSize = baseSize * scale
+            val stickerPx = with(density) { stickerSize.toPx() }
+            val usableW = (maxWidthPx - stickerPx).coerceAtLeast(1f)
+            val usableH = (maxHeightPx - stickerPx).coerceAtLeast(1f)
             val offsetX = (placement.x.toFloat().coerceIn(0f, 1f) * usableW).roundToInt()
             val offsetY = (placement.y.toFloat().coerceIn(0f, 1f) * usableH).roundToInt()
+            val isSelected = interactive && selectedStickerId == placement.id
+            val latestPlacement by rememberUpdatedState(placement)
 
-            Box(
-                modifier = Modifier
-                    .offset { IntOffset(offsetX, offsetY) }
-                    .pointerInput(placement.id, usableW, usableH) {
-                        var currentX = placement.x.toFloat()
-                        var currentY = placement.y.toFloat()
-                        detectDragGestures { change, dragAmount ->
-                            change.consume()
-                            currentX = (currentX + dragAmount.x / usableW).coerceIn(0f, 1f)
-                            currentY = (currentY + dragAmount.y / usableH).coerceIn(0f, 1f)
-                            onMoveSticker(placement.id, currentX.toDouble(), currentY.toDouble())
+            val gestureModifier = if (interactive) {
+                Modifier
+                    .pointerInput(placement.id, isSelected) {
+                        detectTapGestures {
+                            onSelectSticker(if (isSelected) null else placement.id)
                         }
                     }
+                    .pointerInput(placement.id, usableW, usableH) {
+                        var currentX = 0f
+                        var currentY = 0f
+                        detectDragGestures(
+                            onDragStart = {
+                                currentX = latestPlacement.x.toFloat()
+                                currentY = latestPlacement.y.toFloat()
+                                onSelectSticker(placement.id)
+                            },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                currentX = (currentX + dragAmount.x / usableW).coerceIn(0f, 1f)
+                                currentY = (currentY + dragAmount.y / usableH).coerceIn(0f, 1f)
+                                onMoveSticker(placement.id, currentX.toDouble(), currentY.toDouble())
+                            }
+                        )
+                    }
+            } else {
+                Modifier
+            }
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .offset { IntOffset(offsetX, offsetY) }
+                    .then(gestureModifier)
+                    .testTag("placed_sticker_${placement.id}")
             ) {
-                StickerBadge(
-                    stickerKey = placement.stickerKey,
-                    size = stickerSize
-                )
                 Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .size(20.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF0F172A))
-                        .clickable { onRemoveSticker(placement.id) },
-                    contentAlignment = Alignment.Center
+                    modifier = if (isSelected) {
+                        Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp))
+                            .padding(3.dp)
+                    } else {
+                        Modifier
+                    }
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Remove sticker",
-                        tint = Color.White,
-                        modifier = Modifier.size(12.dp)
+                    StickerBadge(
+                        stickerKey = placement.stickerKey,
+                        size = stickerSize
                     )
+                    if (isSelected) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF0F172A))
+                                .clickable { onRemoveSticker(placement.id) }
+                                .testTag("remove_sticker_${placement.id}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Remove sticker",
+                                tint = Color.White,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (isSelected) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color(0xFF0F172A).copy(alpha = 0.88f),
+                        shadowElevation = 4.dp
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        onResizeSticker(placement.id, (scale - 0.18).coerceIn(0.6, 1.85))
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Remove,
+                                    contentDescription = "Shrink sticker",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        onResizeSticker(placement.id, (scale + 0.18).coerceIn(0.6, 1.85))
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = "Enlarge sticker",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -1,13 +1,17 @@
 package com.example
 
+import androidx.compose.ui.geometry.Offset
 import com.example.model.CustomStickerItem
 import com.example.model.DateUtils
+import com.example.model.DrawingStroke
 import com.example.model.NoteBackgroundStyle
 import com.example.model.RepeatRule
 import com.example.model.StickerShape
 import com.example.model.StickerSource
 import com.example.model.ThemePresets
 import com.example.ui.components.StickerCatalog
+import com.example.ui.components.decodePoints
+import com.example.ui.components.eraseStrokesNear
 import com.example.update.AppUpdateChecker
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -88,5 +92,16 @@ class ExampleUnitTest {
         assertTrue(AppUpdateChecker.compareVersions("1.0", "v1.0.1") < 0)
         assertEquals(0, AppUpdateChecker.compareVersions("1.0.5", "v1.0.5"))
         assertTrue(AppUpdateChecker.compareVersions("1.1.0", "v1.0.9") > 0)
+    }
+
+    @Test
+    fun `drawing eraser removes nearby strokes while keeping distant strokes`() {
+        val nearStroke = DrawingStroke(points = "0.100,0.100;0.120,0.120")
+        val farStroke = DrawingStroke(points = "0.800,0.800;0.850,0.850")
+        assertEquals(2, decodePoints(nearStroke.points).size)
+
+        val remaining = eraseStrokesNear(listOf(nearStroke, farStroke), Offset(0.11f, 0.11f))
+        assertEquals(1, remaining.size)
+        assertEquals(farStroke, remaining.first())
     }
 }

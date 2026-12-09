@@ -2,15 +2,18 @@ package com.example.ui.screens
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -51,6 +54,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -78,8 +82,9 @@ import com.example.notifications.ReminderScheduler
 import com.example.ui.components.AddWidgetDialog
 import com.example.ui.components.ColorWheelDialog
 import com.example.ui.components.CustomStickerStudioDialog
-import com.example.ui.components.DraggableStickerCanvas
-import com.example.ui.components.NoteDrawingPad
+import com.example.ui.components.FullNoteDrawingOverlay
+import com.example.ui.components.FullNoteStickerOverlay
+import com.example.ui.components.NoteDrawingToolbar
 import com.example.ui.components.NotePaperBackground
 import com.example.ui.components.NoteThemeCustomizerDialog
 import com.example.ui.components.NoteWidgetCard
@@ -236,8 +241,14 @@ fun NoteEditorScreen(
     var showNoteThemeDialog by remember { mutableStateOf(false) }
     var studioModeToOpen by remember { mutableStateOf<StudioMode?>(null) }
     var isDrawingActive by remember { mutableStateOf(false) }
+    var isEraserActive by remember { mutableStateOf(false) }
+    var brushColorArgb by remember(target) { mutableLongStateOf(categoryColorArgb) }
+    var brushWidth by remember { mutableDoubleStateOf(7.0) }
+    var brushAlpha by remember { mutableDoubleStateOf(1.0) }
+    var selectedStickerId by remember { mutableStateOf<String?>(null) }
     var activeColorTarget by remember { mutableStateOf<ColorTarget?>(null) }
     var editingWidgetColorId by remember { mutableStateOf<String?>(null) }
+    val sheetScrollState = rememberScrollState()
 
     fun saveAndExit(closeAfter: Boolean) {
         when (target) {
@@ -390,7 +401,10 @@ fun NoteEditorScreen(
                     icon = Icons.Rounded.Brush,
                     label = if (isDrawingActive) "Drawing" else "Draw",
                     tint = if (isDrawingActive) Color(0xFFFB7185) else palette.primary,
-                    onClick = { isDrawingActive = !isDrawingActive },
+                    onClick = {
+                        isDrawingActive = !isDrawingActive
+                        if (isDrawingActive) selectedStickerId = null
+                    },
                     tag = "toolbar_draw_button"
                 )
                 ToolChip(
@@ -432,7 +446,10 @@ fun NoteEditorScreen(
                     icon = Icons.Rounded.AddReaction,
                     label = "Stickers",
                     tint = palette.primary,
-                    onClick = { showStickerDialog = true },
+                    onClick = {
+                        isDrawingActive = false
+                        showStickerDialog = true
+                    },
                     tag = "toolbar_sticker_button"
                 )
                 ToolChip(
@@ -454,9 +471,38 @@ fun NoteEditorScreen(
             }
         }
 
+        AnimatedVisibility(visible = isDrawingActive) {
+            Column {
+                Spacer(modifier = Modifier.height(8.dp))
+                NoteDrawingToolbar(
+                    strokesCount = drawingStrokes.size,
+                    brushColorArgb = brushColorArgb,
+                    selectedBrushWidth = brushWidth,
+                    selectedBrushAlpha = brushAlpha,
+                    isEraserActive = isEraserActive,
+                    onBrushColorSelected = { brushColorArgb = it },
+                    onBrushPresetSelected = { width, alpha ->
+                        brushWidth = width
+                        brushAlpha = alpha
+                    },
+                    onToggleEraser = { isEraserActive = it },
+                    onUndo = {
+                        if (drawingStrokes.isNotEmpty()) {
+                            drawingStrokes = drawingStrokes.dropLast(1)
+                        }
+                    },
+                    onClearAll = { drawingStrokes = emptyList() },
+                    onDone = {
+                        isDrawingActive = false
+                        isEraserActive = false
+                    }
+                )
+            }
+        }
+
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Main Styled Notebook Sheet with per-note Background Theme
+        // Main Styled Notebook Sheet with full-page drawing & interactive stickers on top of the note
         NotePaperBackground(
             styleKey = noteThemeStyle,
             backgroundColor = noteBgColor,
@@ -466,13 +512,20 @@ fun NoteEditorScreen(
                 .fillMaxSize()
                 .border(1.5.dp, catColor.copy(alpha = 0.45f), RoundedCornerShape(24.dp))
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState(), enabled = !isDrawingActive)
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val viewportHeight = maxHeight
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(sheetScrollState, enabled = !isDrawingActive)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = viewportHeight)
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -522,6 +575,7 @@ fun NoteEditorScreen(
                 BasicTextField(
                     value = title,
                     onValueChange = { title = it },
+                    enabled = !isDrawingActive,
                     textStyle = MaterialTheme.typography.headlineSmall.copy(
                         fontFamily = noteFontFamily,
                         color = noteTextColor,
@@ -545,23 +599,10 @@ fun NoteEditorScreen(
                         .testTag("editor_title_input")
                 )
 
-                if (stickers.isNotEmpty()) {
-                    DraggableStickerCanvas(
-                        stickers = stickers,
-                        onMoveSticker = { id, nx, ny ->
-                            stickers = stickers.map {
-                                if (it.id == id) it.copy(x = nx, y = ny) else it
-                            }
-                        },
-                        onRemoveSticker = { id ->
-                            stickers = stickers.filterNot { it.id == id }
-                        }
-                    )
-                }
-
                 BasicTextField(
                     value = content,
                     onValueChange = { content = it },
+                    enabled = !isDrawingActive,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(
                         fontFamily = noteFontFamily,
                         color = noteTextColor,
@@ -582,16 +623,8 @@ fun NoteEditorScreen(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(220.dp)
+                        .defaultMinSize(minHeight = 260.dp)
                         .testTag("editor_content_input")
-                )
-
-                NoteDrawingPad(
-                    strokes = drawingStrokes,
-                    isDrawingActive = isDrawingActive,
-                    defaultBrushColorArgb = categoryColorArgb,
-                    onStrokesChanged = { drawingStrokes = it },
-                    onRequestCloseDrawing = { isDrawingActive = false }
                 )
 
                 if (widgets.isNotEmpty()) {
@@ -616,6 +649,41 @@ fun NoteEditorScreen(
                             }
                         )
                     }
+                }
+                    }
+
+                    FullNoteDrawingOverlay(
+                        strokes = drawingStrokes,
+                        isDrawingActive = isDrawingActive,
+                        isEraserActive = isEraserActive,
+                        brushColorArgb = brushColorArgb,
+                        brushWidth = brushWidth,
+                        brushAlpha = brushAlpha,
+                        onStrokesChanged = { drawingStrokes = it },
+                        modifier = Modifier.matchParentSize()
+                    )
+
+                    FullNoteStickerOverlay(
+                        stickers = stickers,
+                        interactive = !isDrawingActive,
+                        selectedStickerId = selectedStickerId,
+                        onSelectSticker = { selectedStickerId = it },
+                        onMoveSticker = { id, nx, ny ->
+                            stickers = stickers.map {
+                                if (it.id == id) it.copy(x = nx, y = ny) else it
+                            }
+                        },
+                        onResizeSticker = { id, newScale ->
+                            stickers = stickers.map {
+                                if (it.id == id) it.copy(scale = newScale) else it
+                            }
+                        },
+                        onRemoveSticker = { id ->
+                            stickers = stickers.filterNot { it.id == id }
+                            if (selectedStickerId == id) selectedStickerId = null
+                        },
+                        modifier = Modifier.matchParentSize()
+                    )
                 }
             }
         }
@@ -763,13 +831,20 @@ fun NoteEditorScreen(
             onDismiss = { showStickerDialog = false },
             onSelectStickerKey = { selectedKey ->
                 val count = stickers.size
+                val newId = UUID.randomUUID().toString().take(8)
+                val scrollFraction = if (sheetScrollState.maxValue > 0) {
+                    (sheetScrollState.value.toDouble() / sheetScrollState.maxValue.toDouble()).coerceIn(0.05, 0.78)
+                } else {
+                    0.18 + ((count % 4) * 0.14)
+                }
                 stickers = (stickers + StickerPlacement(
-                    id = UUID.randomUUID().toString().take(8),
+                    id = newId,
                     stickerKey = selectedKey,
-                    x = ((count * 0.22) % 0.85),
-                    y = if (count % 2 == 0) 0.12 else 0.45,
+                    x = (0.12 + ((count * 0.24) % 0.72)).coerceIn(0.05, 0.88),
+                    y = scrollFraction,
                     scale = 1.0
                 )).take(30)
+                selectedStickerId = newId
             },
             onOpenDiyCreator = { studioModeToOpen = StudioMode.DIY },
             onOpenAiCreator = { studioModeToOpen = StudioMode.GOOGLE_AI },
@@ -786,13 +861,20 @@ fun NoteEditorScreen(
             onSaveAndSelectSticker = { newCustom ->
                 onSaveCustomSticker(newCustom) { saved ->
                     val count = stickers.size
+                    val newId = UUID.randomUUID().toString().take(8)
+                    val scrollFraction = if (sheetScrollState.maxValue > 0) {
+                        (sheetScrollState.value.toDouble() / sheetScrollState.maxValue.toDouble()).coerceIn(0.05, 0.78)
+                    } else {
+                        0.18 + ((count % 4) * 0.14)
+                    }
                     stickers = (stickers + StickerPlacement(
-                        id = UUID.randomUUID().toString().take(8),
+                        id = newId,
                         stickerKey = saved.toPortableKey(),
-                        x = ((count * 0.22) % 0.85),
-                        y = if (count % 2 == 0) 0.12 else 0.45,
+                        x = (0.12 + ((count * 0.24) % 0.72)).coerceIn(0.05, 0.88),
+                        y = scrollFraction,
                         scale = 1.0
                     )).take(30)
+                    selectedStickerId = newId
                 }
             },
             onDismiss = { studioModeToOpen = null }

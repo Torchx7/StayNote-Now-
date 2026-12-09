@@ -66,6 +66,7 @@ import com.example.R
 import com.example.model.CategoryItem
 import com.example.model.NoteItem
 import com.example.model.UiState
+import com.example.ui.components.NoteMiniDrawingPreview
 import com.example.ui.components.NotePaperBackground
 import com.example.ui.components.StickerBadge
 import com.example.ui.components.UpdateAvailableBanner
@@ -411,6 +412,10 @@ private fun NotePreviewCard(
             .clickable(onClick = onClick)
             .testTag("note_card_${note.id}")
     ) {
+        NoteMiniDrawingPreview(
+            strokes = note.drawingStrokes,
+            modifier = Modifier.matchParentSize()
+        )
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
